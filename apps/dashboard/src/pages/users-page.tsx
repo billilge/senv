@@ -1,23 +1,17 @@
-import { PersonIcon } from '@primer/octicons-react';
-import { Avatar, Button, Flash, Label, PageHeader, Spinner, Stack, Text } from '@primer/react';
+import { CircleSlashIcon, PersonIcon } from '@primer/octicons-react';
+import { ActionList, ActionMenu, Avatar, Banner, Button, Flash } from '@primer/react';
 import { SenvApiError, unwrap } from '@senv/api-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api-context';
 import { ME_QUERY_KEY, type User, useMe } from '../auth/use-me';
 import table from '../ui/data-table.module.css';
+import { Loading, PageTitle, WithSidebar } from '../ui/page';
+import { RowMenu } from '../ui/row-menu';
 import { USERS_QUERY_KEY, useUsers } from '../users/queries';
 import { RoleAssignments } from '../users/role-assignments';
+import styles from './users-page.module.css';
 
-const STATUS = {
-  pending: { text: '승인 대기', variant: 'attention' },
-  active: { text: '활성', variant: 'success' },
-  disabled: { text: '비활성', variant: 'secondary' },
-} as const;
-
-const ROLE = {
-  admin: { text: '관리자', variant: 'accent' },
-  member: { text: '멤버', variant: 'default' },
-} as const;
+const ROLE = { admin: '관리자', member: '멤버' } as const;
 
 type UserAction =
   | { kind: 'activate'; user: User }
@@ -53,7 +47,7 @@ export function UsersPage() {
     },
   });
 
-  if (users.isPending) return <Spinner />;
+  if (users.isPending) return <Loading />;
   if (users.isError) {
     return (
       <Flash variant="danger">
@@ -64,105 +58,173 @@ export function UsersPage() {
     );
   }
 
-  const pendingCount = users.data.users.filter((user) => user.status === 'pending').length;
+  const pending = users.data.users.filter((user) => user.status === 'pending');
+  const members = users.data.users.filter((user) => user.status === 'active');
+  const disabled = users.data.users.filter((user) => user.status === 'disabled');
 
   return (
-    <Stack gap="normal">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title as="h2">사용자 관리</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>
-          GitHub 조직 멤버가 처음 로그인하면 승인 대기로 들어옵니다. 승인해야 값을 보고 내려받을 수
-          있습니다.
-        </PageHeader.Description>
-      </PageHeader>
-      {pendingCount > 0 && <Flash variant="warning">승인 대기 {pendingCount}명이 있습니다.</Flash>}
+    <WithSidebar sidebar={<RoleAssignments />}>
+      <PageTitle title="사용자 관리" description="승인한 사람만 값을 보고 내려받을 수 있습니다." />
       {act.isError && (
-        <Flash variant="danger">
-          {act.error instanceof SenvApiError ? act.error.message : '처리하지 못했습니다.'}
-        </Flash>
+        <Banner
+          variant="critical"
+          title={act.error instanceof SenvApiError ? act.error.message : '처리하지 못했습니다.'}
+        />
       )}
-      <div className={table.container}>
-        <table className={table.table}>
-          <thead>
-            <tr>
-              <th scope="col">사용자</th>
-              <th scope="col">상태</th>
-              <th scope="col">역할</th>
-              <th scope="col" className={table.actions}>
-                관리
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.data.users.map((user) => (
-              <tr key={user.id}>
-                <th scope="row">
-                  <Stack direction="horizontal" gap="condensed" align="center">
-                    {user.avatarUrl ? (
-                      <Avatar src={user.avatarUrl} alt="" size={24} />
-                    ) : (
-                      <PersonIcon size={24} />
-                    )}
-                    <Text weight="semibold">{user.login}</Text>
-                    {user.name && <span className={table.muted}>{user.name}</span>}
-                    {user.id === me.data?.id && <Label>나</Label>}
-                  </Stack>
-                </th>
-                <td>
-                  <Label variant={STATUS[user.status].variant}>{STATUS[user.status].text}</Label>
-                </td>
-                <td>
-                  <Label variant={ROLE[user.role].variant}>{ROLE[user.role].text}</Label>
-                </td>
-                <td className={table.actions}>
-                  <UserActions
-                    user={user}
-                    disabled={act.isPending}
-                    onAct={(action) => act.mutate(action)}
-                  />
-                </td>
-              </tr>
+      {pending.length > 0 && (
+        <section aria-labelledby="pending-title" className={styles.group}>
+          <h3 id="pending-title" className={styles.groupTitle}>
+            승인을 기다리는 사람 {pending.length}명
+          </h3>
+          <ul className={styles.pending}>
+            {pending.map((user) => (
+              <li key={user.id} className={styles.pendingRow}>
+                <Person user={user} size={32} />
+                <Button
+                  variant="primary"
+                  aria-label={`${user.login} 승인`}
+                  disabled={act.isPending}
+                  onClick={() => act.mutate({ kind: 'activate', user })}
+                >
+                  승인
+                </Button>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <RoleAssignments />
-    </Stack>
+          </ul>
+        </section>
+      )}
+      <section aria-labelledby="members-title" className={styles.group}>
+        <h3 id="members-title" className={styles.groupTitle}>
+          쓰고 있는 사람 {members.length}명
+        </h3>
+        <div className={table.container}>
+          <table className={table.table}>
+            <thead>
+              <tr>
+                <th scope="col">사용자</th>
+                <th scope="col">역할</th>
+                <th scope="col" className={table.actions}>
+                  관리
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((user) => (
+                <tr key={user.id}>
+                  <th scope="row">
+                    <Person user={user} size={24} isMe={user.id === me.data?.id} />
+                  </th>
+                  <td>
+                    <RolePicker
+                      user={user}
+                      disabled={act.isPending}
+                      onChange={(role) => act.mutate({ kind: 'role', user, role })}
+                    />
+                  </td>
+                  <td className={table.actions}>
+                    {/* 자기 자신은 서버가 막으므로 메뉴를 두지 않는다 */}
+                    {user.id !== me.data?.id && (
+                      <RowMenu
+                        label={user.login}
+                        items={[
+                          {
+                            label: '비활성화',
+                            icon: CircleSlashIcon,
+                            disabled: act.isPending,
+                            onSelect: () => act.mutate({ kind: 'disable', user }),
+                            danger: {
+                              title: `${user.login}을(를) 비활성화할까요?`,
+                              body: '바로 로그아웃되고 값을 볼 수 없습니다. 나중에 다시 활성화할 수 있습니다.',
+                              confirm: '비활성화',
+                            },
+                          },
+                        ]}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {disabled.map((user) => (
+                <tr key={user.id} className={styles.disabled}>
+                  <th scope="row">
+                    <Person user={user} size={24} />
+                  </th>
+                  <td>
+                    <span className={styles.off}>비활성</span>
+                  </td>
+                  <td className={table.actions}>
+                    <Button
+                      size="small"
+                      aria-label={`${user.login} 다시 활성화`}
+                      disabled={act.isPending}
+                      onClick={() => act.mutate({ kind: 'activate', user })}
+                    >
+                      다시 활성화
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </WithSidebar>
   );
 }
 
-function UserActions({
+function Person({ user, size, isMe }: { user: User; size: 24 | 32; isMe?: boolean }) {
+  return (
+    <span className={styles.person}>
+      {user.avatarUrl ? (
+        <Avatar src={user.avatarUrl} alt="" size={size} />
+      ) : (
+        <PersonIcon size={size === 32 ? 24 : 16} />
+      )}
+      <span className={table.name}>{user.login}</span>
+      <span className={table.muted}>{[user.name, isMe && '나'].filter(Boolean).join(' · ')}</span>
+    </span>
+  );
+}
+
+/** 역할은 지금 값이 곧 버튼이다. 눌러서 다른 역할을 고른다 */
+function RolePicker({
   user,
   disabled,
-  onAct,
+  onChange,
 }: {
   user: User;
   disabled: boolean;
-  onAct: (action: UserAction) => void;
+  onChange: (role: User['role']) => void;
 }) {
-  const button = (label: string, action: UserAction, variant?: 'primary' | 'danger') => (
-    <Button
-      size="small"
-      variant={variant}
-      aria-label={`${user.login} ${label}`}
-      disabled={disabled}
-      onClick={() => onAct(action)}
-    >
-      {label}
-    </Button>
-  );
-
   return (
-    <Stack direction="horizontal" gap="condensed" wrap="wrap" justify="end">
-      {user.status === 'pending' && button('승인', { kind: 'activate', user }, 'primary')}
-      {user.status === 'active' && button('비활성화', { kind: 'disable', user }, 'danger')}
-      {user.status === 'disabled' && button('다시 활성화', { kind: 'activate', user })}
-      {user.status === 'active' &&
-        (user.role === 'member'
-          ? button('관리자로 지정', { kind: 'role', user, role: 'admin' })
-          : button('멤버로 변경', { kind: 'role', user, role: 'member' }))}
-    </Stack>
+    <ActionMenu>
+      <ActionMenu.Button
+        size="small"
+        variant="invisible"
+        className={styles.role}
+        disabled={disabled}
+        aria-label={`${user.login} 역할: ${ROLE[user.role]}`}
+      >
+        {ROLE[user.role]}
+      </ActionMenu.Button>
+      <ActionMenu.Overlay width="medium">
+        <ActionList selectionVariant="single">
+          {(['member', 'admin'] as const).map((role) => (
+            <ActionList.Item
+              key={role}
+              selected={user.role === role}
+              onSelect={() => user.role !== role && onChange(role)}
+            >
+              {ROLE[role]}
+              <ActionList.Description variant="block">
+                {role === 'admin'
+                  ? '사용자, 배포 대상, 프로젝트까지 관리합니다'
+                  : '값을 보고, 고치고, 게시합니다'}
+              </ActionList.Description>
+            </ActionList.Item>
+          ))}
+        </ActionList>
+      </ActionMenu.Overlay>
+    </ActionMenu>
   );
 }

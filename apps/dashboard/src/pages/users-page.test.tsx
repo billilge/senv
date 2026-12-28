@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
+import { answerConfirm, pickFromMenu } from '../testing/row-menu';
 
 const admin = user({ id: 'u1', login: 'alice', role: 'admin' });
 const pending = user({ id: 'u2', login: 'bob', name: 'Bob', status: 'pending' });
@@ -14,25 +16,34 @@ const row = (login: string) => {
   return within(cell.closest('tr') as HTMLTableRowElement);
 };
 
+const pickRole = async (actor: UserEvent, button: string, role: RegExp) => {
+  await actor.click(await screen.findByRole('button', { name: button }));
+  await actor.click(await screen.findByRole('menuitemradio', { name: role }));
+};
+
 describe('사용자 관리', () => {
-  it('서버가 준 순서(승인 대기 먼저)대로 사용자와 상태·역할을 보여준다', async () => {
+  it('승인을 기다리는 사람을 맨 위에 따로 두고, 그 아래에 쓰고 있는 사람과 역할을 보여준다', async () => {
     const api = asAdmin().reply('GET', '/api/v1/users', {
       status: 200,
       body: { users: [pending, admin, member] },
     });
     renderApp('/admin/users', api);
 
-    await screen.findByRole('rowheader', { name: /bob/ });
-    expect(screen.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual([
-      expect.stringContaining('bob'),
-      expect.stringContaining('alice'),
-      expect.stringContaining('carol'),
-    ]);
-    expect(screen.getByText(/승인 대기 1명/)).toBeInTheDocument();
-    expect(row('bob').getByText('승인 대기')).toBeInTheDocument();
-    expect(row('alice').getByText('관리자')).toBeInTheDocument();
-    expect(row('alice').getByText('나')).toBeInTheDocument();
-    expect(row('carol').getByText('멤버')).toBeInTheDocument();
+    const waiting = within(await screen.findByRole('region', { name: '승인을 기다리는 사람 1명' }));
+    expect(waiting.getByText('bob')).toBeInTheDocument();
+    expect(waiting.getByRole('button', { name: 'bob 승인' })).toBeInTheDocument();
+
+    const using = screen.getByRole('region', { name: '쓰고 있는 사람 2명' });
+    expect(
+      within(using)
+        .getAllByRole('rowheader')
+        .map((cell) => cell.textContent),
+    ).toEqual([expect.stringMatching(/^alice.*나$/), expect.stringMatching(/^carol/)]);
+    expect(row('alice').getByRole('button', { name: 'alice 역할: 관리자' })).toBeInTheDocument();
+    expect(row('carol').getByRole('button', { name: 'carol 역할: 멤버' })).toBeInTheDocument();
+    // 자기 자신은 비활성화할 수 없어 메뉴를 두지 않는다
+    expect(row('carol').getByRole('button', { name: 'carol 더 보기' })).toBeInTheDocument();
+    expect(row('alice').queryByRole('button', { name: 'alice 더 보기' })).not.toBeInTheDocument();
   });
 
   it('승인하면 승인 요청을 보내고 목록을 새로 불러온다', async () => {
@@ -51,14 +62,14 @@ describe('사용자 관리', () => {
 
     await actor.click(await screen.findByRole('button', { name: 'bob 승인' }));
 
-    expect(await screen.findByRole('button', { name: 'bob 비활성화' })).toBeInTheDocument();
-    expect(screen.queryByText(/승인 대기 \d+명/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('rowheader', { name: /bob/ })).toBeInTheDocument();
+    expect(screen.queryByText(/승인을 기다리는 사람/)).not.toBeInTheDocument();
     expect(
       api.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/users/u2/activate'),
     ).toBe(true);
   });
 
-  it('비활성화한 사용자는 다시 활성화할 수 있다', async () => {
+  it('비활성화는 한 번 더 확인하고, 비활성화한 사용자는 다시 활성화할 수 있다', async () => {
     const disabled = { ...member, status: 'disabled' };
     const api = asAdmin()
       .reply(
@@ -70,13 +81,15 @@ describe('사용자 관리', () => {
       .reply('POST', '/api/v1/users/u3/disable', { status: 200, body: disabled });
     const { user: actor } = renderApp('/admin/users', api);
 
-    await actor.click(await screen.findByRole('button', { name: 'carol 비활성화' }));
+    await pickFromMenu(actor, 'carol', '비활성화');
+    expect(api.requests.some((r) => r.method === 'POST')).toBe(false);
+    await answerConfirm(actor, '비활성화');
 
     expect(await screen.findByRole('button', { name: 'carol 다시 활성화' })).toBeInTheDocument();
     expect(row('carol').getByText('비활성')).toBeInTheDocument();
   });
 
-  it('멤버를 관리자로 지정하면 역할 변경을 보낸다', async () => {
+  it('역할을 눌러 다른 역할을 고르면 역할 변경을 보낸다', async () => {
     const promoted = { ...member, role: 'admin' };
     const api = asAdmin()
       .reply(
@@ -88,9 +101,9 @@ describe('사용자 관리', () => {
       .reply('PUT', '/api/v1/users/u3/role', { status: 200, body: promoted });
     const { user: actor } = renderApp('/admin/users', api);
 
-    await actor.click(await screen.findByRole('button', { name: 'carol 관리자로 지정' }));
+    await pickRole(actor, 'carol 역할: 멤버', /^관리자/);
 
-    expect(await screen.findByRole('button', { name: 'carol 멤버로 변경' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'carol 역할: 관리자' })).toBeInTheDocument();
     expect(api.requests.find((r) => r.method === 'PUT')?.body).toEqual({ role: 'admin' });
   });
 
@@ -106,7 +119,7 @@ describe('사용자 관리', () => {
       });
     const { user: actor } = renderApp('/admin/users', api);
 
-    await actor.click(await screen.findByRole('button', { name: 'alice 멤버로 변경' }));
+    await pickRole(actor, 'alice 역할: 관리자', /^멤버/);
 
     expect(await screen.findByText(/마지막 활성 관리자는/)).toBeInTheDocument();
   });
