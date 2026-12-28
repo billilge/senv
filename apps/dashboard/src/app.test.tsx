@@ -21,8 +21,26 @@ describe('로그인 상태에 따른 화면', () => {
       body: user({ status: 'pending' }),
     });
     renderApp('/', api);
-    expect(await screen.findByText(/관리자의 승인을 기다리는 중/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: '관리자 승인을 기다리고 있습니다' }),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getByText('alice')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '프로젝트' })).not.toBeInTheDocument();
+  });
+
+  it('승인 대기 사용자는 새로고침하지 않고 승인됐는지 확인할 수 있다', async () => {
+    const api = new FakeApi()
+      .reply(
+        'GET',
+        '/api/v1/me',
+        { status: 200, body: user({ status: 'pending' }) },
+        { status: 200, body: user() },
+      )
+      .reply('GET', '/api/v1/projects', projectsReply);
+    const { user: actor } = renderApp('/', api);
+
+    await actor.click(await screen.findByRole('button', { name: '승인됐는지 확인' }));
+    expect(await screen.findByRole('heading', { name: '프로젝트' })).toBeInTheDocument();
   });
 
   it('활성 사용자는 위쪽 헤더에서 앱 이름·프로젝트 메뉴와 자기 사용자 메뉴를 본다', async () => {

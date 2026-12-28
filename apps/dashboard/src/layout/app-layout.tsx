@@ -41,7 +41,9 @@ export function AppLayout() {
   return (
     <>
       <TopBar me={me.data} showNav={active} />
-      <main className={classes.main}>{active ? <Outlet /> : <PendingPage />}</main>
+      <main className={classes.main}>
+        {active ? <Outlet /> : <PendingPage login={me.data.login} />}
+      </main>
     </>
   );
 }

@@ -12,6 +12,15 @@ describe('로그인 화면', () => {
     expect(link).toHaveAttribute('href', '/auth/github?next=%2Fdevice%3Fcode%3DBCDF-GHJK');
   });
 
+  it('무엇을 하는 곳인지와 누가 들어올 수 있는지 알려준다', async () => {
+    renderApp('/login', signedOut());
+    expect(
+      await screen.findByRole('heading', { name: /환경변수를\s*한곳에서 관리합니다/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Stream Env Control')).toBeInTheDocument();
+    expect(screen.getByText(/billilge 조직 멤버만/)).toBeInTheDocument();
+  });
+
   it.each([
     ['not_org_member', /조직의 멤버만/],
     ['user_disabled', /비활성화된 사용자/],
