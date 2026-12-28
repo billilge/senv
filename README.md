@@ -81,7 +81,7 @@ pnpm install
 pnpm --filter @senv/dashboard dev:mock
 ```
 
-http://localhost:5173 을 연다. 오른쪽 아래 도구로 관리자·멤버·승인 대기 역할을 바꾸거나 데이터를 처음 상태로 되돌린다.
+http://localhost:5173 을 연다. 페이지 맨 아래 도구로 관리자·멤버·승인 대기 역할을 바꾸거나 데이터를 처음 상태로 되돌린다.
 
 ### 서버 띄우기
 

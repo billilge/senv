@@ -43,13 +43,6 @@
   text-align: center;
 }
 
-.meta {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  gap: var(--base-size-4);
-}
-
 .end {
   display: flex;
   align-items: center;
