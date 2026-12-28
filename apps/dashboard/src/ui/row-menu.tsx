@@ -5,6 +5,8 @@ export interface RowMenuItem {
   label: string;
   icon?: Icon;
   disabled?: boolean;
+  /** 지금은 할 수 없는 이유. 있으면 항목 아래에 보이고 눌리지 않는다 */
+  blocked?: string;
   onSelect: () => void;
   /** 되돌리기 어려운 동작. 아래로 따로 두고, 누르면 한 번 더 확인한다 */
   danger?: { title: string; body: string; confirm: string };
@@ -21,7 +23,9 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
       key={item.label}
       variant={item.danger ? 'danger' : 'default'}
       disabled={item.disabled}
+      inactiveText={item.blocked}
       onSelect={async () => {
+        if (item.blocked) return;
         if (item.danger) {
           const ok = await confirm({
             title: item.danger.title,

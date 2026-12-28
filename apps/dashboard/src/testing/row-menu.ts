@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 
 /** 그 줄의 "더 보기"를 열고 항목을 고른다 */
-export async function pickFromMenu(actor: UserEvent, label: string, item: string) {
+export async function pickFromMenu(actor: UserEvent, label: string, item: string | RegExp) {
   await actor.click(await screen.findByRole('button', { name: `${label} 더 보기` }));
   await actor.click(await screen.findByRole('menuitem', { name: item }));
 }
