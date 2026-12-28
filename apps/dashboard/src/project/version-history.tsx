@@ -1,10 +1,9 @@
-import { HistoryIcon, XIcon } from '@primer/octicons-react';
 import {
+  Banner,
   Button,
   Dialog,
   Flash,
   FormControl,
-  IconButton,
   Label,
   SegmentedControl,
   Spinner,
@@ -18,10 +17,11 @@ import { useState } from 'react';
 import { useApi } from '../api-context';
 import table from '../ui/data-table.module.css';
 import list from '../ui/list-box.module.css';
-import panel from '../ui/panel.module.css';
+import { Loading } from '../ui/page';
 import { DiffList } from './diff-list';
 import { PublishError } from './publish-error';
 import { environmentKey, useVersions, useVersionValues, type VersionInfo } from './queries';
+import styles from './version-history.module.css';
 
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -37,6 +37,7 @@ export function VersionHistory({ project, envs, env, onEnvChange }: VersionHisto
   return (
     <Stack gap="normal">
       <SegmentedControl
+        className={styles.envs}
         aria-label="환경"
         onChange={(index) => {
           const next = envs[index];
@@ -57,16 +58,18 @@ export function VersionHistory({ project, envs, env, onEnvChange }: VersionHisto
 
 function EnvironmentHistory({ project, env }: { project: string; env: EnvironmentName }) {
   const versions = useVersions(project, env);
-  const [comparing, setComparing] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
   const [rollingBack, setRollingBack] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  if (versions.isPending) return <Spinner />;
+  if (versions.isPending) return <Loading />;
   if (versions.isError) return <Flash variant="danger">버전 기록을 불러오지 못했습니다.</Flash>;
 
   const items = versions.data.versions;
   const current = items[0]?.version ?? 0;
-  if (items.length === 0) {
+  // 고르지 않았으면 가장 최근 버전을 펼쳐 둔다
+  const selected = items.find((item) => item.version === picked) ?? items[0];
+  if (!selected) {
     return (
       <div className={list.box}>
         <p className={list.empty}>아직 게시한 버전이 없습니다.</p>
@@ -76,30 +79,38 @@ function EnvironmentHistory({ project, env }: { project: string; env: Environmen
 
   return (
     <Stack gap="normal">
-      {notice && <Flash variant="success">{notice}</Flash>}
-      {comparing !== null && (
-        <Compare
+      {notice && <Banner variant="success" title={notice} onDismiss={() => setNotice(null)} />}
+      <div className={styles.layout}>
+        <ol className={styles.versions} aria-label={`${env} 버전`}>
+          {items.map((item) => (
+            <li key={item.version}>
+              <button
+                type="button"
+                className={styles.version}
+                aria-current={item.version === selected.version}
+                onClick={() => setPicked(item.version)}
+              >
+                <span className={styles.number}>v{item.version}</span>
+                <span className={styles.message}>{item.message || '메시지 없음'}</span>
+                {item.version === current && <Label variant="success">현재</Label>}
+                <span className={styles.by}>
+                  {item.author.login ?? '토큰'} · {dateFormat.format(new Date(item.createdAt))}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <Detail
           project={project}
           env={env}
-          from={comparing - 1}
-          to={comparing}
-          onClose={() => setComparing(null)}
+          item={selected}
+          isCurrent={selected.version === current}
+          onRollback={() => {
+            setNotice(null);
+            setRollingBack(selected.version);
+          }}
         />
-      )}
-      <ul className={list.box}>
-        {items.map((item) => (
-          <VersionRow
-            key={item.version}
-            item={item}
-            isCurrent={item.version === current}
-            onCompare={() => setComparing(item.version)}
-            onRollback={() => {
-              setNotice(null);
-              setRollingBack(item.version);
-            }}
-          />
-        ))}
-      </ul>
+      </div>
       {rollingBack !== null && (
         <RollbackDialog
           project={project}
@@ -110,7 +121,7 @@ function EnvironmentHistory({ project, env }: { project: string; env: Environmen
           onDone={(version) => {
             setNotice(`${versionRo(rollingBack)} 되돌렸습니다: ${env} v${version}`);
             setRollingBack(null);
-            setComparing(null);
+            setPicked(null);
           }}
         />
       )}
@@ -118,76 +129,45 @@ function EnvironmentHistory({ project, env }: { project: string; env: Environmen
   );
 }
 
-function VersionRow({
-  item,
-  isCurrent,
-  onCompare,
-  onRollback,
-}: {
-  item: VersionInfo;
-  isCurrent: boolean;
-  onCompare: () => void;
-  onRollback: () => void;
-}) {
-  return (
-    <li className={list.row}>
-      <HistoryIcon className={list.icon} />
-      <span className={table.key}>v{item.version}</span>
-      <span>{item.message || '메시지 없음'}</span>
-      {isCurrent && <Label variant="success">현재</Label>}
-      <Stack direction="horizontal" gap="condensed" style={{ marginLeft: 'auto' }}>
-        <Button size="small" aria-label={`v${item.version} 이전과 비교`} onClick={onCompare}>
-          이전과 비교
-        </Button>
-        {!isCurrent && (
-          <Button
-            size="small"
-            aria-label={`${versionRo(item.version)} 되돌리기`}
-            onClick={onRollback}
-          >
-            되돌리기
-          </Button>
-        )}
-      </Stack>
-      <span className={list.description}>
-        {item.author.login ?? '토큰'} · {dateFormat.format(new Date(item.createdAt))}
-      </span>
-    </li>
-  );
-}
-
-function Compare({
+/** 고른 버전에서 바뀐 키. 되돌리기는 무엇이 바뀌는지 본 자리에서 한다 */
+function Detail({
   project,
   env,
-  from,
-  to,
-  onClose,
+  item,
+  isCurrent,
+  onRollback,
 }: {
   project: string;
   env: EnvironmentName;
-  from: number;
-  to: number;
-  onClose: () => void;
+  item: VersionInfo;
+  isCurrent: boolean;
+  onRollback: () => void;
 }) {
-  const before = useVersionValues(project, env, from);
-  const after = useVersionValues(project, env, to);
-  const title = `v${from} → v${to} 비교`;
+  const before = useVersionValues(project, env, item.version - 1);
+  const after = useVersionValues(project, env, item.version);
+  const title =
+    item.version === 1 ? '첫 버전에 들어간 키' : `v${item.version - 1}에서 v${item.version}로`;
 
   return (
-    <section aria-label={title} className={panel.panel}>
-      <Stack gap="condensed">
-        <Stack direction="horizontal" align="center" justify="space-between">
-          <h3 className={panel.title}>{title}</h3>
-          <IconButton icon={XIcon} variant="invisible" aria-label="비교 닫기" onClick={onClose} />
-        </Stack>
-        {before.isError || after.isError ? (
-          <Flash variant="danger">버전 값을 불러오지 못했습니다.</Flash>
-        ) : before.data && after.data ? (
-          <DiffList before={before.data.variables} after={after.data.variables} />
-        ) : (
-          <Spinner size="small" />
+    <section aria-label={title} className={styles.detail}>
+      <div className={styles.detailHead}>
+        <div>
+          <h3 className={styles.detailTitle}>{item.message || '메시지 없음'}</h3>
+          <span className={table.muted}>{title}</span>
+        </div>
+        {!isCurrent && (
+          <Button aria-label={`${versionRo(item.version)} 되돌리기`} onClick={onRollback}>
+            이 버전으로 되돌리기
+          </Button>
         )}
-      </Stack>
+      </div>
+      {before.isError || after.isError ? (
+        <Flash variant="danger">버전 값을 불러오지 못했습니다.</Flash>
+      ) : before.data && after.data ? (
+        <DiffList before={before.data.variables} after={after.data.variables} />
+      ) : (
+        <Loading />
+      )}
     </section>
   );
 }
@@ -232,7 +212,21 @@ function RollbackDialog({
   });
 
   return (
-    <Dialog title={`${versionRo(toVersion)} 되돌리기`} width="large" onClose={onClose}>
+    <Dialog
+      title={`${versionRo(toVersion)} 되돌리기`}
+      width="large"
+      onClose={onClose}
+      // 바뀌는 키가 많거나 오류가 떠도 버튼이 화면 밖으로 밀리지 않게 창 아래에 고정한다
+      footerButtons={[
+        { content: '취소', onClick: onClose },
+        {
+          content: '되돌리기',
+          buttonType: 'danger',
+          disabled: rollback.isPending,
+          onClick: () => rollback.mutate(),
+        },
+      ]}
+    >
       <Stack gap="normal">
         <p className={table.muted}>
           {env}의 현재 값(v{current})을 v{toVersion}의 값으로 바꿔 새 버전으로 게시합니다. 기록은
@@ -265,12 +259,6 @@ function RollbackDialog({
             }}
           />
         )}
-        <Stack direction="horizontal" gap="condensed" justify="end">
-          <Button onClick={onClose}>취소</Button>
-          <Button variant="danger" disabled={rollback.isPending} onClick={() => rollback.mutate()}>
-            되돌리기
-          </Button>
-        </Stack>
       </Stack>
     </Dialog>
   );
