@@ -82,7 +82,7 @@ describe('로그인 상태에 따른 화면', () => {
     expect(await screen.findByRole('link', { name: /^사용자 관리/ })).toBeInTheDocument();
   });
 
-  it('프로젝트 탭에는 프로젝트 수를, 관리자의 사용자 관리 탭에는 승인 대기 인원을 붙인다', async () => {
+  it('승인을 기다리는 사람이 있을 때만 사용자 관리 메뉴에 인원을 붙인다', async () => {
     const api = new FakeApi()
       .reply('GET', '/api/v1/me', { status: 200, body: user({ role: 'admin' }) })
       .reply('GET', '/api/v1/projects', {
@@ -102,7 +102,81 @@ describe('로그인 상태에 따른 화면', () => {
       });
     renderApp('/', api);
 
-    expect(await screen.findByRole('link', { name: /^프로젝트.*2/ })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /^사용자 관리.*1/ })).toBeInTheDocument();
+    // 할 일이 아닌 프로젝트 수는 붙이지 않는다
+    await screen.findByRole('link', { name: 'server' });
+    const menu = screen.getByRole('navigation', { name: '주 메뉴' });
+    expect(within(menu).getByRole('link', { name: '프로젝트' })).toBeInTheDocument();
+  });
+});
+
+describe('프로젝트 안의 둘째 줄 (이름과 탭)', () => {
+  const project = (name: string, displayName: string) => ({
+    name,
+    displayName,
+    kind: 'app',
+    environments: ['local', 'development', 'production'],
+  });
+
+  /** web의 값 화면까지 그릴 수 있는 서버. 두 프로젝트가 있다 */
+  const server = () => {
+    const web = project('web', 'Stream 웹');
+    const api = project('server', 'Stream API');
+    const fake = new FakeApi()
+      .reply('GET', '/api/v1/me', { status: 200, body: user() })
+      .reply('GET', '/api/v1/projects', { status: 200, body: { projects: [api, web] } });
+    for (const info of [web, api]) {
+      fake.reply('GET', `/api/v1/projects/${info.name}`, { status: 200, body: info });
+      for (const env of info.environments) {
+        fake.reply('GET', `/api/v1/projects/${info.name}/envs/${env}`, {
+          status: 200,
+          body: { project: info.name, env, version: 0, variables: {} },
+        });
+        fake.reply('GET', `/api/v1/projects/${info.name}/envs/${env}/versions`, {
+          status: 200,
+          body: { versions: [] },
+        });
+      }
+    }
+    return fake;
+  };
+
+  it('프로젝트 밖에서는 보이지 않고, 안에서는 지금 탭 하나만 선택된 것으로 표시한다', async () => {
+    const { unmount } = renderApp('/', server());
+    await screen.findByRole('link', { name: 'web' });
+    expect(screen.queryByRole('navigation', { name: '프로젝트 메뉴' })).not.toBeInTheDocument();
+    unmount();
+
+    renderApp('/projects/web/history', server());
+    const tabs = await screen.findByRole('navigation', { name: '프로젝트 메뉴' });
+    expect(screen.getByRole('banner')).toContainElement(tabs);
+    expect(await screen.findByText('Stream 웹')).toBeInTheDocument();
+    const current = within(tabs)
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(current.map((link) => link.textContent)).toEqual(['버전 기록']);
+    // 위쪽 메뉴에서는 프로젝트가 선택된 채로 남는다
+    expect(
+      within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', {
+        name: '프로젝트',
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('프로젝트 이름을 눌러 다른 프로젝트나 공유 그룹으로 바로 옮긴다', async () => {
+    const { user: actor, history } = renderApp('/projects/web', server());
+
+    await actor.click(await screen.findByRole('button', { name: /^web, 다른 프로젝트로 이동/ }));
+    expect(await screen.findByRole('menuitemradio', { name: /^shared/ })).toBeInTheDocument();
+    await actor.click(await screen.findByRole('menuitemradio', { name: /^server/ }));
+
+    await waitFor(() => expect(history.location.pathname).toBe('/projects/server'));
+    expect(await screen.findByText('Stream API')).toBeInTheDocument();
+  });
+
+  it('공유 그룹에는 배포 탭이 없다', async () => {
+    renderApp('/projects/shared', server());
+    const tabs = await screen.findByRole('navigation', { name: '프로젝트 메뉴' });
+    expect(within(tabs).queryByRole('link', { name: '배포' })).not.toBeInTheDocument();
   });
 });

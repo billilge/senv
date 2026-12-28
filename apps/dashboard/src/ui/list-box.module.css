@@ -1,4 +1,4 @@
-/* GitHub 저장소 목록처럼 테두리 있는 상자 안에 줄을 나눠 보여준다 */
+/* 테두리 있는 상자 안에 줄을 나눠 보여준다. 제목은 링크일 때만 파란색으로 쓴다 */
 .box {
   margin: 0;
   padding: 0;
@@ -13,7 +13,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--base-size-8);
-  padding: var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+  font-size: var(--text-body-size-medium);
 }
 
 .row + .row {
@@ -21,14 +22,8 @@
 }
 
 .title {
-  color: var(--fgColor-accent);
-  font-size: var(--text-body-size-large);
+  font-size: var(--text-body-size-medium);
   font-weight: var(--base-text-weight-semibold);
-  text-decoration: none;
-}
-
-.title:hover {
-  text-decoration: underline;
 }
 
 .description {
@@ -42,15 +37,22 @@
 }
 
 .empty {
-  padding: var(--base-size-24) var(--base-size-16);
+  margin: 0;
+  padding: var(--base-size-32) var(--base-size-16);
   color: var(--fgColor-muted);
   text-align: center;
 }
 
-/* 설명 아래 줄의 작은 라벨 묶음 (환경별 버전, 누락 수) */
 .meta {
   display: flex;
   flex-basis: 100%;
   flex-wrap: wrap;
   gap: var(--base-size-4);
+}
+
+.end {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-left: auto;
 }

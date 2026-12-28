@@ -51,7 +51,7 @@ const linkRow = async (path: string) =>
   (await screen.findByText(path)).closest('li') as HTMLElement;
 
 describe('내 로컬 연결', () => {
-  it('사용자 메뉴에서 들어가 내 기기(실행 중 여부)와 연결 상태를 본다', async () => {
+  it('위쪽 메뉴에서 들어가 내 기기(실행 중 여부)와 연결 상태를 본다', async () => {
     const api = server(
       [device(), device({ id: 'd2', name: 'desk', lastSeenAt: '2026-01-01T00:00:00.000Z' })],
       [
@@ -67,8 +67,7 @@ describe('내 로컬 연결', () => {
     );
     const { user: actor } = renderApp('/', api);
 
-    await actor.click(await screen.findByRole('button', { name: /alice/ }));
-    await actor.click(await screen.findByRole('menuitem', { name: '내 로컬 연결' }));
+    await actor.click(await screen.findByRole('link', { name: '내 로컬 연결' }));
 
     expect(await screen.findByRole('heading', { name: '내 로컬 연결' })).toBeInTheDocument();
     const mbp = (await screen.findByText('alice-mbp', { selector: 'span' })).closest(

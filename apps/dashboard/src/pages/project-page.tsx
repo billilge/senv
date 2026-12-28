@@ -1,16 +1,7 @@
-import {
-  ChecklistIcon,
-  CopyIcon,
-  HistoryIcon,
-  PencilIcon,
-  RepoIcon,
-  RocketIcon,
-  StackIcon,
-  TableIcon,
-} from '@primer/octicons-react';
-import { Button, Flash, PageHeader, Spinner, Stack, UnderlineNav } from '@primer/react';
+import { CopyIcon, PencilIcon } from '@primer/octicons-react';
+import { Button, Flash, Stack } from '@primer/react';
 import { SenvApiError } from '@senv/api-client';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { matrixNote } from '../local/link-status';
 import { useLocalLinks } from '../local/queries';
@@ -29,6 +20,7 @@ import {
 } from '../project/queries';
 import { VersionHistory } from '../project/version-history';
 import list from '../ui/list-box.module.css';
+import { Loading } from '../ui/page';
 
 export type ProjectTab = 'values' | 'history' | 'schema' | 'targets';
 
@@ -45,7 +37,7 @@ export function ProjectPage({
   const info = useProject(project);
   const navigate = useNavigate();
 
-  if (info.isPending) return <Spinner />;
+  if (info.isPending) return <Loading />;
   if (info.isError) {
     return (
       <Flash variant="danger">
@@ -55,79 +47,31 @@ export function ProjectPage({
       </Flash>
     );
   }
-  const { displayName, kind, environments: envs } = info.data;
+  const { kind, environments: envs } = info.data;
 
+  if (tab === 'values') return <ProjectValues project={project} kind={kind} envs={envs} />;
+  if (tab === 'targets') return <ProjectTargets project={project} envs={envs} />;
+  if (tab === 'schema') {
+    return (
+      <Stack gap="normal">
+        {kind === 'app' && <ExampleSourcePanel project={project} />}
+        <KeySchemaPanel project={project} envs={envs} />
+      </Stack>
+    );
+  }
   return (
-    <Stack gap="normal">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.LeadingVisual>
-            {kind === 'shared' ? <StackIcon /> : <RepoIcon />}
-          </PageHeader.LeadingVisual>
-          <PageHeader.Title as="h2">{project}</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>{displayName}</PageHeader.Description>
-      </PageHeader>
-      <UnderlineNav aria-label="프로젝트 메뉴">
-        <UnderlineNav.Item
-          as={Link}
-          to={`/projects/${project}`}
-          icon={TableIcon}
-          aria-current={tab === 'values' ? 'page' : undefined}
-        >
-          값
-        </UnderlineNav.Item>
-        <UnderlineNav.Item
-          as={Link}
-          to={`/projects/${project}/history`}
-          icon={HistoryIcon}
-          aria-current={tab === 'history' ? 'page' : undefined}
-        >
-          버전 기록
-        </UnderlineNav.Item>
-        <UnderlineNav.Item
-          as={Link}
-          to={`/projects/${project}/schema`}
-          icon={ChecklistIcon}
-          aria-current={tab === 'schema' ? 'page' : undefined}
-        >
-          키 스키마
-        </UnderlineNav.Item>
-        {kind === 'app' && (
-          <UnderlineNav.Item
-            as={Link}
-            to={`/projects/${project}/targets`}
-            icon={RocketIcon}
-            aria-current={tab === 'targets' ? 'page' : undefined}
-          >
-            배포
-          </UnderlineNav.Item>
-        )}
-      </UnderlineNav>
-      {tab === 'values' ? (
-        <ProjectValues project={project} kind={kind} envs={envs} />
-      ) : tab === 'schema' ? (
-        <Stack gap="normal">
-          {kind === 'app' && <ExampleSourcePanel project={project} />}
-          <KeySchemaPanel project={project} envs={envs} />
-        </Stack>
-      ) : tab === 'targets' ? (
-        <ProjectTargets project={project} envs={envs} />
-      ) : (
-        <VersionHistory
-          project={project}
-          envs={envs}
-          env={env ?? 'local'}
-          onEnvChange={(next) =>
-            navigate({
-              to: '/projects/$project/history',
-              params: { project },
-              search: { env: next },
-            })
-          }
-        />
-      )}
-    </Stack>
+    <VersionHistory
+      project={project}
+      envs={envs}
+      env={env ?? 'local'}
+      onEnvChange={(next) =>
+        navigate({
+          to: '/projects/$project/history',
+          params: { project },
+          search: { env: next },
+        })
+      }
+    />
   );
 }
 
@@ -151,7 +95,7 @@ function ProjectValues({
   } | null>(null);
   const [copying, setCopying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  if (results.some((result) => result.isPending)) return <Spinner />;
+  if (results.some((result) => result.isPending)) return <Loading />;
   if (results.some((result) => result.isError)) {
     return <Flash variant="danger">값을 불러오지 못했습니다.</Flash>;
   }
