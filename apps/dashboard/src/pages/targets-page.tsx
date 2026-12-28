@@ -25,6 +25,7 @@ import {
 import table from '../ui/data-table.module.css';
 import { Loading, PageTitle } from '../ui/page';
 import { RowMenu } from '../ui/row-menu';
+import styles from './targets-page.module.css';
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof SenvApiError ? error.message : fallback;
@@ -85,7 +86,7 @@ export function TargetsPage() {
           </Flash>
         ) : (
           <div className={table.container}>
-            <table className={table.table}>
+            <table className={`${table.table} ${styles.table}`}>
               <thead>
                 <tr>
                   <th scope="col">연결</th>

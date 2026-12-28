@@ -45,7 +45,7 @@ const PERSONAS: [MockPersona, string][] = [
   ['signed-out', '로그아웃'],
 ];
 
-/** 화면 오른쪽 아래의 목업 도구: 역할 바꾸기, 데이터 초기화 */
+/** 페이지 맨 끝의 목업 도구: 역할 바꾸기, 데이터 초기화. 화면 아래에 붙는 편집 막대를 가리지 않게 띄우지 않는다 */
 function MockToolbar({ server }: { server: MockServer }) {
   const reload = () => window.location.reload();
   return (
@@ -53,15 +53,13 @@ function MockToolbar({ server }: { server: MockServer }) {
       <BaseStyles>
         <div
           style={{
-            position: 'fixed',
-            right: 16,
-            bottom: 16,
-            padding: 8,
+            width: 'fit-content',
             maxWidth: 'calc(100vw - 32px)',
+            margin: '16px 16px 16px auto',
+            padding: 8,
             background: 'var(--bgColor-default)',
             border: '1px solid var(--borderColor-default)',
             borderRadius: 'var(--borderRadius-large)',
-            boxShadow: 'var(--shadow-floating-small)',
           }}
         >
           <Stack direction="horizontal" gap="condensed" align="center" wrap="wrap">

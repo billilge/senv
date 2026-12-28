@@ -36,6 +36,20 @@
   padding-block: 5px;
 }
 
+/* 긴 값이 한 줄 칸에서 잘리지 않게 내용만큼 늘린다 */
+.valueCell textarea {
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 172px;
+}
+
+/* 내용만큼 늘리지 못하는 브라우저에서는 직접 늘려 본다 */
+@supports not (field-sizing: content) {
+  .table .valueCell textarea {
+    resize: vertical;
+  }
+}
+
 .missing {
   display: flex;
   align-items: center;
@@ -118,6 +132,7 @@
   .table tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--base-size-8);
     padding: var(--base-size-8) var(--base-size-16);
     border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
   }
