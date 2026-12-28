@@ -108,7 +108,7 @@ describe('프로젝트 목록', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('프로젝트마다 환경별 현재 버전과 누락 칸 수(필수 키)를 보여준다', async () => {
+  it('프로젝트마다 환경별 현재 버전·게시한 날과 빠진 값(필수·선택)을 표로 보여준다', async () => {
     const api = as('member').reply('GET', '/api/v1/projects', {
       status: 200,
       body: {
@@ -116,12 +116,13 @@ describe('프로젝트 목록', () => {
           {
             ...project('server', 'Stream API'),
             summary: {
+              // 열은 응답 순서가 아니라 환경 이름으로 맞춘다
               environments: [
-                { env: 'local', version: 3, publishedAt: '2026-10-08T05:00:00.000Z' },
-                { env: 'development', version: 5, publishedAt: '2026-10-07T05:00:00.000Z' },
                 { env: 'production', version: 0, publishedAt: null },
+                { env: 'development', version: 5, publishedAt: '2026-10-07T05:00:00.000Z' },
+                { env: 'local', version: 3, publishedAt: '2026-10-08T05:00:00.000Z' },
               ],
-              missing: 2,
+              missing: 3,
               missingRequired: 1,
             },
           },
@@ -142,16 +143,19 @@ describe('프로젝트 목록', () => {
     });
     renderApp('/', api);
 
-    const server = within(
-      (await screen.findByRole('link', { name: 'server' })).closest('li') as HTMLElement,
-    );
-    expect(server.getByText('local v3')).toBeInTheDocument();
-    expect(server.getByText('development v5')).toBeInTheDocument();
-    expect(server.getByText('production 게시 전')).toBeInTheDocument();
-    expect(server.getByText('누락 2')).toBeInTheDocument();
-    expect(server.getByText('필수 1')).toBeInTheDocument();
-
-    const web = within(screen.getByRole('link', { name: 'web' }).closest('li') as HTMLElement);
-    expect(web.queryByText(/누락/)).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: 'server' });
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      '프로젝트',
+      '빠진 값',
+      'local',
+      'development',
+      'production',
+    ]);
+    const cells = (name: string) =>
+      within(screen.getByRole('link', { name }).closest('tr') as HTMLElement)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    expect(cells('server')).toEqual(['필수 1개, 선택 2개', 'v310월 8일', 'v510월 7일', '게시 전']);
+    expect(cells('web')[0]).toBe('없음');
   });
 });

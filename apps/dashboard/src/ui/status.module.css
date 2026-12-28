@@ -1,0 +1,24 @@
+.status {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--base-size-8);
+  color: var(--fgColor-muted);
+  line-height: 20px;
+}
+
+.icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.ok .icon {
+  color: var(--fgColor-success);
+}
+
+.attention {
+  color: var(--fgColor-attention);
+}
+
+.danger {
+  color: var(--fgColor-danger);
+}
