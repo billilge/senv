@@ -28,6 +28,30 @@ describe('senv 사용 가이드', () => {
     }
   });
 
+  it('목차는 장을 묶어 보여주고, 빠진 장이 없으며, 지금 읽는 장을 표시한다', async () => {
+    renderApp('/guide', server());
+    const toc = within(await screen.findByRole('navigation', { name: '목차' }));
+
+    expect(toc.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      '시작하기',
+      '값 다루기',
+      '연결하기',
+      '도움',
+    ]);
+    const linked = toc.getAllByRole('link').map((link) => link.getAttribute('href'));
+    const chapters = [...document.querySelectorAll('section[id]')].map((el) => `#${el.id}`);
+    expect(linked).toEqual(chapters);
+    expect(toc.getByRole('link', { current: true })).toHaveAttribute('href', chapters[0]);
+  });
+
+  it('처음 쓰는 사람이 순서대로 실행할 명령을 맨 위에 둔다', async () => {
+    renderApp('/guide', server());
+    const start = within(await screen.findByRole('list', { name: '처음 시작하는 순서' }));
+    expect(
+      start.getAllByRole('listitem').map((item) => item.querySelector('code')?.textContent),
+    ).toEqual(['npm i -g @billilge/senv', 'senv login', 'senv init', 'senv run -- pnpm dev']);
+  });
+
   it('명령은 복사 버튼으로 클립보드에 넣는다', async () => {
     const { user: actor } = renderApp('/guide', server());
 
