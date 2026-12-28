@@ -182,13 +182,12 @@ describe('내 로컬 연결', () => {
   });
 });
 
-describe('프로젝트 화면의 local 열', () => {
-  it('내 연결이 있으면 내 PC에 반영된 버전을 보여준다', async () => {
-    const api = server([device()], [link({ current: { version: 4, sharedVersion: 1 } })]).reply(
-      'GET',
-      '/api/v1/projects/web',
-      { status: 200, body: project('web') },
-    );
+describe('프로젝트 화면의 내 PC 상태', () => {
+  const projectWith = (overrides: Record<string, unknown>) => {
+    const api = server([device()], [link(overrides)]).reply('GET', '/api/v1/projects/web', {
+      status: 200,
+      body: project('web'),
+    });
     for (const env of ['local', 'development', 'production']) {
       api.reply('GET', `/api/v1/projects/web/envs/${env}`, {
         status: 200,
@@ -200,10 +199,23 @@ describe('프로젝트 화면의 local 열', () => {
         },
       });
     }
-    renderApp('/projects/web', api);
+    return api;
+  };
+  const current = { version: 4, sharedVersion: 1 };
 
-    expect(
-      await screen.findByRole('columnheader', { name: /local.*내 PC v3, v4 대기/ }),
-    ).toBeInTheDocument();
+  it.each([
+    ['아직 반영되지 않은 버전', { current }, '내 PC에 local v4 반영 대기'],
+    ['반영된 버전', { current, lastWritten: { ...current, at: AT } }, '내 PC에 local v4 반영됨'],
+    ['한 번도 쓰지 않음', { current, lastWritten: null }, '내 PC에 아직 쓰지 않음'],
+    ['승인 대기', { status: 'pending', approvedAt: null }, '내 PC에서 승인이 필요합니다'],
+    ['일시정지', { status: 'paused' }, '내 PC 자동 받기 일시정지'],
+    [
+      '손볼 것이 있는 연결',
+      { lastState: { state: 'modified', message: '직접 고침', at: AT } },
+      '내 PC 연결을 확인하세요',
+    ],
+  ])('%s: 표 위에서 알려주고 내 로컬 연결로 보낸다', async (_, overrides, text) => {
+    renderApp('/projects/web', projectWith(overrides));
+    expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/me/local');
   });
 });

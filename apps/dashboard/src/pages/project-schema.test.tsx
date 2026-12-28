@@ -194,10 +194,10 @@ describe('키 스키마', () => {
     const debug = within(
       screen.getByRole('rowheader', { name: /DEBUG/ }).closest('tr') as HTMLElement,
     );
-    expect(debug.getAllByText('••••••')).toHaveLength(3);
+    expect(debug.getAllByText('••••••••')).toHaveLength(3);
   });
 
-  it('어느 환경에도 값이 없는 선택 키도 매트릭스 행으로 보여 누락을 드러낸다 (결정 75)', async () => {
+  it('어느 환경에도 값이 없는 선택 키도 매트릭스 행으로 보여 빈 칸을 드러낸다 (결정 75)', async () => {
     const api = server().reply('GET', '/api/v1/projects/web/schema', {
       status: 200,
       body: { publicPrefixes: ['VITE_'], keys: [key('API_URL'), key('REDIS_URL')] },
@@ -206,6 +206,6 @@ describe('키 스키마', () => {
     const redis = within(
       (await screen.findByRole('rowheader', { name: /REDIS_URL/ })).closest('tr') as HTMLElement,
     );
-    expect(redis.getAllByText('누락')).toHaveLength(3);
+    expect(redis.getAllByText('값 없음')).toHaveLength(3);
   });
 });

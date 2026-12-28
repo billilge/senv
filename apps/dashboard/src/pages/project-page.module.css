@@ -1,0 +1,25 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8) var(--base-size-16);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-4) var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+}
+
+/* 내 로컬 연결로 가는 링크. 색은 상태가 정하고, 밑줄은 올렸을 때만 보인다 */
+.myPc {
+  color: inherit;
+  text-decoration: none;
+}
+
+.myPc:hover {
+  text-decoration: underline;
+}

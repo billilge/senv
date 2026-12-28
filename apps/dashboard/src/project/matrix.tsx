@@ -1,8 +1,11 @@
-import { EyeIcon } from '@primer/octicons-react';
-import { Button, CounterLabel, Label, Stack } from '@primer/react';
+import { EyeIcon, PencilIcon } from '@primer/octicons-react';
+import { Button, IconButton } from '@primer/react';
 import table from '../ui/data-table.module.css';
+import { Status } from '../ui/status';
 import { useReveal } from '../ui/use-reveal';
+import styles from './matrix.module.css';
 import type { EnvironmentName, EnvironmentValues, KeySchema } from './queries';
+import { isRequiredIn } from './required';
 
 /** 환경 이름 뒤에 붙는 조사 (로컬→과, 디벨롭먼트→와, 프로덕션→과) */
 const WITH: Record<EnvironmentName, string> = { local: '과', development: '와', production: '과' };
@@ -10,16 +13,14 @@ const WITH: Record<EnvironmentName, string> = { local: '과', development: '와'
 export interface MatrixProps {
   envs: readonly EnvironmentName[];
   values: Partial<Record<EnvironmentName, EnvironmentValues>>;
-  /** 키 스키마. public 값은 가리지 않고, 필수 키의 누락은 강조한다 */
   schema?: KeySchema[];
-  /** local 열에 붙이는 내 PC 반영 상태 (로컬 자동 받기, M1.1) */
-  localNote?: string;
+  /** 열 머리의 편집, 빈 칸의 값 넣기 */
+  onEdit: (env: EnvironmentName, initialChanges?: Record<string, string>) => void;
 }
 
-/** 행은 키, 열은 환경. 값은 가리고, 누락과 다른 환경과 같은 값을 표시한다 (PRD 7.1) */
-export function Matrix({ envs, values, schema = [], localNote }: MatrixProps) {
+/** 행은 키, 열은 환경. 편집은 그 환경의 열 머리에서, 빠진 값은 그 칸에서 바로 넣는다 */
+export function Matrix({ envs, values, schema = [], onEdit }: MatrixProps) {
   const schemaByKey = new Map(schema.map((entry) => [entry.key, entry]));
-  // 어느 환경에도 값이 없는 스키마 키도 행으로 보여 누락을 드러낸다 (결정 75)
   const keys = [
     ...new Set([
       ...envs.flatMap((env) => Object.keys(values[env]?.variables ?? {})),
@@ -29,7 +30,13 @@ export function Matrix({ envs, values, schema = [], localNote }: MatrixProps) {
 
   return (
     <div className={table.container}>
-      <table className={table.table}>
+      <table className={`${table.table} ${styles.table}`}>
+        <colgroup>
+          <col className={styles.keyCol} />
+          {envs.map((env) => (
+            <col key={env} />
+          ))}
+        </colgroup>
         <thead>
           <tr>
             <th scope="col">키</th>
@@ -37,107 +44,125 @@ export function Matrix({ envs, values, schema = [], localNote }: MatrixProps) {
               const version = values[env]?.version ?? 0;
               return (
                 <th key={env} scope="col">
-                  <Stack direction="horizontal" gap="condensed" align="center">
-                    <span>{env}</span>
-                    {version === 0 ? (
-                      <Label variant="secondary">게시 전</Label>
-                    ) : (
-                      <CounterLabel>{`v${version}`}</CounterLabel>
-                    )}
-                    {env === 'local' && localNote && (
-                      <span className={table.muted}>{localNote}</span>
-                    )}
-                  </Stack>
+                  <div className={styles.env}>
+                    <span>
+                      <span className={styles.envName}>{env}</span>
+                      {version === 0 ? '게시 전' : `v${version}`}
+                    </span>
+                    <IconButton
+                      size="small"
+                      variant="invisible"
+                      icon={PencilIcon}
+                      aria-label={`${env} 편집`}
+                      onClick={() => onEdit(env)}
+                    />
+                  </div>
                 </th>
               );
             })}
           </tr>
         </thead>
         <tbody>
-          {keys.map((key) => (
-            <tr key={key}>
-              <th scope="row" className={table.key}>
-                <Stack direction="horizontal" gap="condensed" align="center">
-                  <span>{key}</span>
-                  {schemaByKey.get(key)?.visibility === 'public' && (
-                    <Label variant="success">public</Label>
-                  )}
-                </Stack>
-              </th>
-              {envs.map((env) => (
-                <td key={env}>
-                  <MatrixCell
-                    name={`${key} ${env}`}
-                    value={values[env]?.variables[key]}
-                    visible={schemaByKey.get(key)?.visibility === 'public'}
-                    required={isRequiredIn(schemaByKey.get(key), env)}
-                    sameAs={envs.filter(
-                      (other) =>
-                        other !== env &&
-                        values[other]?.variables[key] !== undefined &&
-                        values[other]?.variables[key] === values[env]?.variables[key],
-                    )}
-                  />
-                </td>
-              ))}
+          {keys.map((key) => {
+            const entry = schemaByKey.get(key);
+            const note = [entry?.visibility === 'public' && 'public', entry?.description]
+              .filter(Boolean)
+              .join(' · ');
+            return (
+              <tr key={key}>
+                <th scope="row">
+                  <span className={`${table.key} ${styles.keyName}`}>{key}</span>
+                  {note && <span className={table.sub}>{note}</span>}
+                </th>
+                {envs.map((env, index) => {
+                  const value = values[env]?.variables[key];
+                  const required = isRequiredIn(entry, env);
+                  if (value === undefined) {
+                    return (
+                      <td
+                        key={env}
+                        className={required ? styles.missingRequired : styles.missingOptional}
+                      >
+                        <div className={styles.missing}>
+                          <Status tone={required ? 'danger' : 'attention'}>
+                            {required ? '필수 값 없음' : '값 없음'}
+                          </Status>
+                          <Button
+                            size="small"
+                            aria-label={`${key} ${env} 값 넣기`}
+                            onClick={() => onEdit(env, { [key]: '' })}
+                          >
+                            넣기
+                          </Button>
+                        </div>
+                      </td>
+                    );
+                  }
+                  return (
+                    <td key={env}>
+                      <Value
+                        name={`${key} ${env}`}
+                        value={value}
+                        visible={entry?.visibility === 'public'}
+                        // 왼쪽 열과 같을 때만 한 번 알린다. 양쪽 칸에 두 번 쓰지 않는다
+                        sameAs={envs
+                          .slice(0, index)
+                          .filter((other) => values[other]?.variables[key] === value)}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+          {keys.length === 0 && (
+            <tr>
+              <td colSpan={envs.length + 1}>
+                <span className={`${table.muted} ${styles.empty}`}>
+                  아직 키가 없습니다. 환경 이름 옆의 연필을 눌러 키를 넣거나 .env를 붙여넣으세요.
+                </span>
+              </td>
             </tr>
-          ))}
+          )}
         </tbody>
       </table>
     </div>
   );
 }
 
-const isRequiredIn = (entry: KeySchema | undefined, env: EnvironmentName) =>
-  entry?.required === true && !entry.optionalIn.includes(env);
-
-function MatrixCell({
+function Value({
   name,
   value,
   visible,
-  required,
   sameAs,
 }: {
   name: string;
-  value: string | undefined;
-  /** public 값은 가리지 않는다 */
+  value: string;
   visible: boolean;
-  /** 필수 키면 누락을 오류로 보여준다 */
-  required: boolean;
   sameAs: EnvironmentName[];
 }) {
-  const { revealed: clicked, reveal } = useReveal();
-  const revealed = visible || clicked;
-
-  if (value === undefined) {
-    return (
-      <Label variant={required ? 'danger' : 'attention'} title={required ? '필수 키' : undefined}>
-        누락
-      </Label>
-    );
-  }
+  const { revealed, reveal } = useReveal();
   const last = sameAs.at(-1);
   return (
-    <Stack gap="none">
-      <Stack direction="horizontal" gap="condensed" align="center">
-        {revealed ? (
+    <>
+      <div className={styles.value}>
+        {visible || revealed ? (
           <code className={table.mono}>{value}</code>
         ) : (
           <>
-            <span className={table.mono}>••••••</span>
-            <Button
+            <span className={`${table.mono} ${styles.masked}`}>••••••••</span>
+            <IconButton
               size="small"
               variant="invisible"
-              leadingVisual={EyeIcon}
+              className={styles.reveal}
+              icon={EyeIcon}
               aria-label={`${name} 값 보기`}
               onClick={reveal}
-            >
-              보기
-            </Button>
+            />
           </>
         )}
-      </Stack>
-      {last && <span className={table.muted}>{`${sameAs.join('·')}${WITH[last]} 같음`}</span>}
-    </Stack>
+      </div>
+      {last && <span className={table.sub}>{`${sameAs.join('·')}${WITH[last]} 같음`}</span>}
+    </>
   );
 }
