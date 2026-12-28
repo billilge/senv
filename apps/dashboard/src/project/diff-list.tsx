@@ -1,9 +1,10 @@
 import { ArrowRightIcon, EyeIcon } from '@primer/octicons-react';
-import { Button, Label } from '@primer/react';
+import { IconButton, Label } from '@primer/react';
 import { diffVariables } from '@senv/core';
 import table from '../ui/data-table.module.css';
 import list from '../ui/list-box.module.css';
 import { useReveal } from '../ui/use-reveal';
+import styles from './diff-list.module.css';
 
 type Kind = 'added' | 'changed' | 'removed';
 
@@ -41,7 +42,7 @@ export function DiffList({
         <DiffRow key={key} kind={kind} name={key} before={before[key]} after={after[key]} />
       ))}
       {diff.unchanged.length > 0 && (
-        <li className={list.row}>
+        <li className={styles.rest}>
           <span className={table.muted}>그대로인 키 {diff.unchanged.length}개</span>
         </li>
       )}
@@ -68,22 +69,24 @@ function DiffRow({
   };
 
   return (
-    <li className={list.row}>
+    <li className={styles.row}>
       <Label variant={KIND[kind].variant}>{KIND[kind].text}</Label>
-      <code className={table.key}>{name}</code>
-      {value(before)}
-      <ArrowRightIcon className={list.icon} />
-      {value(after)}
+      <div className={styles.body}>
+        <code className={table.key}>{name}</code>
+        <div className={styles.values}>
+          {value(before)}
+          <ArrowRightIcon className={list.icon} />
+          {value(after)}
+        </div>
+      </div>
       {!revealed && (
-        <Button
+        <IconButton
           size="small"
           variant="invisible"
-          leadingVisual={EyeIcon}
+          icon={EyeIcon}
           aria-label={`${name} 값 보기`}
           onClick={reveal}
-        >
-          보기
-        </Button>
+        />
       )}
     </li>
   );

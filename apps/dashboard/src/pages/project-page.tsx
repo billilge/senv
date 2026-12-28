@@ -127,6 +127,7 @@ function ProjectValues({
         key={editing.env}
         project={project}
         values={editingValues}
+        schema={schema.data?.keys}
         initialChanges={editing.initialChanges}
         onCancel={() => setEditing(null)}
         onPublished={(version) => {

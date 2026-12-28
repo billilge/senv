@@ -103,7 +103,9 @@ describe('키 × 환경 매트릭스', () => {
     await actor.click(await screen.findByRole('button', { name: 'DEBUG production 값 넣기' }));
 
     expect(screen.getByRole('heading', { name: /production 편집/ })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'DEBUG 값' })).toHaveValue('');
+    const input = screen.getByRole('textbox', { name: 'DEBUG 값' });
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
     expect(screen.queryByRole('textbox', { name: 'API_URL 값' })).not.toBeInTheDocument();
   });
 

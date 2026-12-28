@@ -1,20 +1,54 @@
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+}
+
 .heading {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--base-size-8);
   margin: 0;
   font-size: var(--text-title-size-small);
   font-weight: var(--base-text-weight-semibold);
 }
 
-.valueCell {
-  width: 100%;
+.table tbody th,
+.table tbody td {
+  padding-block: var(--base-size-8);
+}
+
+.table th:first-child {
+  width: 280px;
+}
+
+.stateCol {
+  width: 150px;
 }
 
 .valueCell textarea,
 .mono textarea {
   font-family: var(--fontStack-monospace);
   font-size: var(--text-body-size-small);
+  line-height: 20px;
+  padding-block: 5px;
+}
+
+.missing {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-12);
+  min-height: 32px;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--base-size-8);
+  white-space: nowrap;
 }
 
 .removed {
@@ -22,15 +56,95 @@
   text-decoration: line-through;
 }
 
-/* 키 추가와 .env 붙여넣기를 넓은 화면에서는 나란히 */
-.tools {
-  display: grid;
-  gap: var(--base-size-16);
+.addRow input {
+  font-size: var(--text-body-size-small);
 }
 
-@media (min-width: 768px) {
-  .tools {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
+.table .addRow td {
+  vertical-align: top;
+  background-color: var(--bgColor-inset);
+}
+
+.error {
+  display: block;
+  margin-top: var(--base-size-4);
+  color: var(--fgColor-danger);
+  font-size: var(--text-body-size-small);
+}
+
+/* 키가 많아도 바꾼 수와 다음 단계가 늘 보이도록 화면 아래에 붙인다 */
+.bar {
+  position: sticky;
+  bottom: var(--base-size-16);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8) var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+  border-radius: var(--borderRadius-large);
+  background-color: var(--overlay-bgColor);
+  box-shadow: var(--shadow-floating-small);
+  font-size: var(--text-body-size-medium);
+}
+
+.barActions {
+  display: flex;
+  gap: var(--base-size-8);
+}
+
+.review {
+  display: grid;
+  gap: var(--base-size-24);
+  align-items: start;
+}
+
+.publish {
+  display: grid;
+  gap: var(--base-size-12);
+}
+
+@media (min-width: 1012px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+@media (max-width: 767px) {
+  .table thead {
+    display: none;
+  }
+
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--base-size-8) var(--base-size-16);
+    border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+  }
+
+  .table tbody th,
+  .table tbody td {
+    width: auto;
+    padding: var(--base-size-4) 0;
+    border: 0;
+  }
+
+  .table tbody .valueCell {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .addRow {
+    background-color: var(--bgColor-inset);
+  }
+
+  .table .addRow td {
+    background-color: transparent;
+  }
+
+  /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다 */
+  .table textarea,
+  .table input {
+    font-size: 16px;
   }
 }
