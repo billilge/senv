@@ -1,19 +1,17 @@
 import {
   DeviceDesktopIcon,
-  FileDirectoryIcon,
+  PauseIcon,
+  PlayIcon,
   PlusIcon,
-  SyncIcon,
   TrashIcon,
 } from '@primer/octicons-react';
 import {
+  Banner,
   Button,
   Dialog,
   Flash,
   FormControl,
-  Label,
-  PageHeader,
   Select,
-  Spinner,
   Stack,
   TextInput,
 } from '@primer/react';
@@ -22,6 +20,7 @@ import { isValidLocalPath, SHARED_PROJECT_NAME } from '@senv/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useApi } from '../api-context';
+import { Command } from '../guide/command';
 import { linkSummary } from '../local/link-status';
 import {
   type AgentDevice,
@@ -35,18 +34,15 @@ import {
 import { useProjects } from '../project/queries';
 import table from '../ui/data-table.module.css';
 import list from '../ui/list-box.module.css';
+import { Loading, PageTitle } from '../ui/page';
+import { RowMenu } from '../ui/row-menu';
+import { Status } from '../ui/status';
+import styles from './local-links-page.module.css';
+
+const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof SenvApiError ? error.message : fallback;
-
-const STATUS: Record<
-  LocalLink['status'],
-  { label: string; variant: 'success' | 'attention' | 'secondary' }
-> = {
-  active: { label: '활성', variant: 'success' },
-  pending: { label: '승인 대기', variant: 'attention' },
-  paused: { label: '일시정지', variant: 'secondary' },
-};
 
 /** 로컬 자동 받기: 내 PC와 폴더 연결 (M1.1, PRD 결정 60~63) */
 export function LocalLinksPage() {
@@ -89,18 +85,14 @@ export function LocalLinksPage() {
   });
   const failure = pause.error ?? overwrite.error ?? remove.error ?? removeDevice.error;
   const deviceList = devices.data?.devices ?? [];
+  const allLinks = links.data?.links ?? [];
 
   return (
-    <Stack gap="normal">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title as="h2">내 로컬 연결</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>
-          local 값이 게시되면 내 PC의 폴더에 있는 값 파일(.env.local 등)을 senv agent가 자동으로
-          바꿉니다. 대시보드에서 추가한 연결은 그 PC에서 한 번 승인해야 씁니다.
-        </PageHeader.Description>
-        <PageHeader.Actions>
+    <>
+      <PageTitle
+        title="내 로컬 연결"
+        description="local 값이 게시되면 senv agent가 이 폴더들의 값 파일을 자동으로 바꿉니다."
+        actions={
           <Button
             variant="primary"
             leadingVisual={PlusIcon}
@@ -109,118 +101,81 @@ export function LocalLinksPage() {
           >
             연결 추가
           </Button>
-        </PageHeader.Actions>
-      </PageHeader>
-      {notice && <Flash variant="success">{notice}</Flash>}
-      {failure && <Flash variant="danger">{errorText(failure, '처리하지 못했습니다.')}</Flash>}
-
-      <h3>내 PC</h3>
-      {devices.isPending ? (
-        <Spinner />
-      ) : devices.isError ? (
-        <Flash variant="danger">
-          {errorText(devices.error, '기기 목록을 불러오지 못했습니다.')}
-        </Flash>
-      ) : (
-        <ul className={list.box}>
-          {deviceList.map((device) => (
-            <li key={device.id} className={list.row}>
-              <DeviceDesktopIcon className={list.icon} />
-              <span className={list.title}>{device.name}</span>
-              {isRunning(device) && <Label variant="success">실행 중</Label>}
-              <Button
-                size="small"
-                variant="danger"
-                leadingVisual={TrashIcon}
-                aria-label={`${device.name} 삭제`}
-                style={{ marginLeft: 'auto' }}
-                disabled={removeDevice.isPending}
-                onClick={() => removeDevice.mutate(device)}
-              >
-                삭제
-              </Button>
-              <span className={list.meta}>
-                <span className={table.muted}>
-                  {device.lastSeenAt
-                    ? `마지막 확인 ${new Date(device.lastSeenAt).toLocaleString('ko-KR')}`
-                    : '아직 확인하지 않음'}
-                </span>
-              </span>
-            </li>
-          ))}
-          {deviceList.length === 0 && (
-            <li className={list.empty}>
-              등록된 PC가 없습니다. 값을 받을 PC에서 <code>senv agent install</code>을 실행하세요.
-            </li>
-          )}
-        </ul>
-      )}
-
-      <h3>연결</h3>
-      {links.isPending ? (
-        <Spinner />
-      ) : links.isError ? (
-        <Flash variant="danger">{errorText(links.error, '연결 목록을 불러오지 못했습니다.')}</Flash>
-      ) : (
-        <ul className={list.box}>
-          {links.data.links.map((link) => {
-            const status = STATUS[link.status];
-            const modified = link.lastState?.state === 'modified';
+        }
+      />
+      <Stack gap="spacious">
+        {notice && <Banner variant="success" title={notice} onDismiss={() => setNotice(null)} />}
+        {failure && (
+          <Banner variant="critical" title={errorText(failure, '처리하지 못했습니다.')} />
+        )}
+        {devices.isPending || links.isPending ? (
+          <Loading />
+        ) : devices.isError || links.isError ? (
+          <Flash variant="danger">
+            {errorText(devices.error ?? links.error, '연결 목록을 불러오지 못했습니다.')}
+          </Flash>
+        ) : (
+          deviceList.map((device) => {
+            const own = allLinks.filter((link) => link.device.id === device.id);
+            const running = isRunning(device);
             return (
-              <li key={link.id} className={list.row}>
-                <FileDirectoryIcon className={list.icon} />
-                <span className={list.title}>{link.path}</span>
-                <Label>{link.project}</Label>
-                <Label variant={status.variant}>{status.label}</Label>
-                <Stack direction="horizontal" gap="condensed" style={{ marginLeft: 'auto' }}>
-                  {modified && !link.overwriteRequested && (
-                    <Button
-                      size="small"
-                      leadingVisual={SyncIcon}
-                      aria-label={`${link.path} 덮어쓰기`}
-                      disabled={overwrite.isPending}
-                      onClick={() => overwrite.mutate(link)}
-                    >
-                      덮어쓰기
-                    </Button>
+              <section key={device.id} aria-label={device.name}>
+                <div className={styles.device}>
+                  <DeviceDesktopIcon className={list.icon} />
+                  <h3 className={styles.deviceName}>{device.name}</h3>
+                  {running ? (
+                    <Status tone="ok">에이전트 실행 중</Status>
+                  ) : (
+                    <Status tone="idle">
+                      {device.lastSeenAt
+                        ? `꺼져 있음, 마지막 확인 ${dateFormat.format(new Date(device.lastSeenAt))}`
+                        : '아직 확인하지 않음'}
+                    </Status>
                   )}
-                  {link.status !== 'pending' && (
-                    <Button
-                      size="small"
-                      aria-label={`${link.path} ${link.status === 'paused' ? '다시 켜기' : '일시정지'}`}
-                      disabled={pause.isPending}
-                      onClick={() => pause.mutate(link)}
-                    >
-                      {link.status === 'paused' ? '다시 켜기' : '일시정지'}
-                    </Button>
-                  )}
-                  <Button
-                    size="small"
-                    variant="danger"
-                    leadingVisual={TrashIcon}
-                    aria-label={`${link.path} 삭제`}
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(link)}
-                  >
-                    삭제
-                  </Button>
-                </Stack>
-                <span className={list.description}>
-                  {link.device.name} · {linkSummary(link)}
-                  {link.status === 'pending' && (
-                    <>
-                      {' '}
-                      <code>senv link approve {link.id}</code>
-                    </>
-                  )}
-                  {link.overwriteRequested && ' · 다음 확인 때 덮어씁니다'}
-                </span>
-              </li>
+                  <div className={list.end}>
+                    <RowMenu
+                      label={device.name}
+                      items={[
+                        {
+                          label: 'PC 삭제',
+                          icon: TrashIcon,
+                          disabled: removeDevice.isPending,
+                          onSelect: () => removeDevice.mutate(device),
+                          danger: {
+                            title: `${device.name}을(를) 지울까요?`,
+                            body: '이 PC의 폴더 연결도 함께 끊깁니다. 이미 쓴 값 파일은 PC에 남습니다.',
+                            confirm: 'PC 삭제',
+                          },
+                        },
+                      ]}
+                    />
+                  </div>
+                </div>
+                <ul className={list.box}>
+                  {own.map((link) => (
+                    <LinkRow
+                      key={link.id}
+                      link={link}
+                      busy={overwrite.isPending || pause.isPending || remove.isPending}
+                      onOverwrite={() => overwrite.mutate(link)}
+                      onPause={() => pause.mutate(link)}
+                      onRemove={() => remove.mutate(link)}
+                    />
+                  ))}
+                  {own.length === 0 && <li className={list.empty}>이 PC에는 연결이 없습니다.</li>}
+                </ul>
+              </section>
             );
-          })}
-          {links.data.links.length === 0 && <li className={list.empty}>아직 연결이 없습니다.</li>}
-        </ul>
-      )}
+          })
+        )}
+        {devices.data && deviceList.length === 0 && (
+          <div className={list.box}>
+            <p className={list.empty}>
+              등록된 PC가 없습니다. 값을 받을 PC에서 <code>senv agent install</code>을 실행하세요.
+            </p>
+          </div>
+        )}
+      </Stack>
 
       {adding && (
         <AddLinkDialog
@@ -235,7 +190,89 @@ export function LocalLinksPage() {
           }}
         />
       )}
-    </Stack>
+    </>
+  );
+}
+
+function LinkRow({
+  link,
+  busy,
+  onOverwrite,
+  onPause,
+  onRemove,
+}: {
+  link: LocalLink;
+  busy: boolean;
+  onOverwrite: () => void;
+  onPause: () => void;
+  onRemove: () => void;
+}) {
+  const modified = link.lastState?.state === 'modified';
+  const paused = link.status === 'paused';
+  const pending = link.status === 'pending';
+  const broken = link.lastState !== null && link.lastState.state !== 'ok';
+
+  return (
+    <li className={styles.link}>
+      <div>
+        <span className={list.title}>{link.project}</span>
+        <span className={`${table.sub} ${styles.path}`}>{link.path}</span>
+      </div>
+      <div className={styles.state}>
+        {pending ? (
+          <>
+            <Status tone="attention">이 PC에서 한 번 승인해야 씁니다</Status>
+            <Command label="승인 명령">{`senv link approve ${link.id}`}</Command>
+          </>
+        ) : paused ? (
+          <Status tone="idle">일시정지</Status>
+        ) : modified ? (
+          <Status tone="attention">
+            {link.overwriteRequested ? '다음 확인 때 덮어씁니다' : linkSummary(link)}
+          </Status>
+        ) : (
+          <Status tone={broken ? 'danger' : 'ok'}>{linkSummary(link)}</Status>
+        )}
+      </div>
+      <div className={list.end}>
+        {modified && !link.overwriteRequested && (
+          <Button
+            size="small"
+            aria-label={`${link.path} 덮어쓰기`}
+            disabled={busy}
+            onClick={onOverwrite}
+          >
+            덮어쓰기
+          </Button>
+        )}
+        <RowMenu
+          label={link.path}
+          items={[
+            ...(pending
+              ? []
+              : [
+                  {
+                    label: paused ? '다시 켜기' : '일시정지',
+                    icon: paused ? PlayIcon : PauseIcon,
+                    disabled: busy,
+                    onSelect: onPause,
+                  },
+                ]),
+            {
+              label: '연결 삭제',
+              icon: TrashIcon,
+              disabled: busy,
+              onSelect: onRemove,
+              danger: {
+                title: `${link.project} 연결을 지울까요?`,
+                body: `${link.path}의 값 파일은 그대로 두고, 앞으로는 바꾸지 않습니다.`,
+                confirm: '연결 삭제',
+              },
+            },
+          ]}
+        />
+      </div>
+    </li>
   );
 }
 
