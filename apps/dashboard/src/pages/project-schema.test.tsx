@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
+import { answerConfirm, pickFromMenu } from '../testing/row-menu';
 
 const ENVS = ['local', 'development', 'production'] as const;
 
@@ -68,7 +69,7 @@ describe('키 스키마', () => {
 
     await waitFor(() => expect(history.location.pathname).toBe('/projects/web/schema'));
     const row = within(
-      (await screen.findByRole('rowheader', { name: 'API_URL' })).closest('tr') as HTMLElement,
+      (await screen.findByRole('rowheader', { name: /^API_URL/ })).closest('tr') as HTMLElement,
     );
     expect(row.getByText('url')).toBeInTheDocument();
     expect(row.getByText('public')).toBeInTheDocument();
@@ -84,7 +85,11 @@ describe('키 스키마', () => {
     });
     const { user: actor } = renderApp('/projects/web/schema', api);
 
-    await actor.click(await screen.findByRole('button', { name: 'DEBUG 등록' }));
+    const debug = within(
+      (await screen.findByRole('rowheader', { name: /^DEBUG/ })).closest('tr') as HTMLElement,
+    );
+    expect(debug.getByText('등록 안 됨')).toBeInTheDocument();
+    await actor.click(debug.getByRole('button', { name: 'DEBUG 등록' }));
     const dialog = screen.getByRole('dialog', { name: 'DEBUG 등록' });
     await actor.selectOptions(within(dialog).getByRole('combobox', { name: '타입' }), 'boolean');
     await actor.click(within(dialog).getByRole('button', { name: '저장' }));
@@ -148,19 +153,23 @@ describe('키 스키마', () => {
     expect(await within(dialog).findByText(/대문자·숫자·밑줄/)).toBeInTheDocument();
   });
 
-  it('키 속성을 지운다', async () => {
+  it('키를 스키마에서 지울 때 한 번 더 확인하고, 취소하면 그대로 둔다', async () => {
     const api = server().reply('DELETE', '/api/v1/projects/web/schema/keys/API_URL', {
       status: 204,
     });
     const { user: actor } = renderApp('/projects/web/schema', api);
 
-    await actor.click(await screen.findByRole('button', { name: 'API_URL 삭제' }));
+    const deleted = () =>
+      api.requests.some((r) => r.method === 'DELETE' && r.path.endsWith('/keys/API_URL'));
 
-    await waitFor(() =>
-      expect(
-        api.requests.some((r) => r.method === 'DELETE' && r.path.endsWith('/keys/API_URL')),
-      ).toBe(true),
-    );
+    await pickFromMenu(actor, 'API_URL', '스키마에서 삭제');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('값은 그대로 남고');
+    await answerConfirm(actor, '취소');
+    expect(deleted()).toBe(false);
+
+    await pickFromMenu(actor, 'API_URL', '스키마에서 삭제');
+    await answerConfirm(actor, '스키마에서 삭제');
+    await waitFor(() => expect(deleted()).toBe(true));
   });
 
   it('공개 접두사는 관리자만 고친다', async () => {

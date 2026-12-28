@@ -1,0 +1,37 @@
+.visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+}
+
+.visibility svg {
+  color: var(--fgColor-muted);
+}
+
+.optional {
+  color: var(--fgColor-muted);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--base-size-4);
+}
+
+.prefixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-4);
+}
+
+.prefix {
+  padding: 2px var(--base-size-6);
+  border-radius: var(--borderRadius-small);
+  background-color: var(--bgColor-neutral-muted);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.table {
+  min-width: 720px;
+}

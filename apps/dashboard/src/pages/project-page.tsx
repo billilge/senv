@@ -8,7 +8,7 @@ import { useLocalLinks } from '../local/queries';
 import { CopyDialog } from '../project/copy-dialog';
 import { EnvironmentEditor } from '../project/environment-editor';
 import { ExampleSourcePanel } from '../project/example-source';
-import { KeySchemaPanel } from '../project/key-schema';
+import { KeySchemaPanel, PublicPrefixesPanel } from '../project/key-schema';
 import { Matrix } from '../project/matrix';
 import { ProjectTargets } from '../project/project-targets';
 import {
@@ -22,7 +22,7 @@ import {
 import { isRequiredIn } from '../project/required';
 import { VersionHistory } from '../project/version-history';
 import table from '../ui/data-table.module.css';
-import { Loading } from '../ui/page';
+import { Loading, WithSidebar } from '../ui/page';
 import { Status } from '../ui/status';
 import styles from './project-page.module.css';
 
@@ -57,10 +57,16 @@ export function ProjectPage({
   if (tab === 'targets') return <ProjectTargets project={project} envs={envs} />;
   if (tab === 'schema') {
     return (
-      <Stack gap="normal">
-        {kind === 'app' && <ExampleSourcePanel project={project} />}
+      <WithSidebar
+        sidebar={
+          <>
+            {kind === 'app' && <ExampleSourcePanel project={project} />}
+            <PublicPrefixesPanel project={project} />
+          </>
+        }
+      >
         <KeySchemaPanel project={project} envs={envs} />
-      </Stack>
+      </WithSidebar>
     );
   }
   return (
