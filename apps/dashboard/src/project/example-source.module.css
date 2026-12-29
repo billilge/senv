@@ -1,0 +1,18 @@
+.file {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.path {
+  display: block;
+  color: var(--fgColor-muted);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+}
+
+.key {
+  display: block;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  overflow-wrap: anywhere;
+}

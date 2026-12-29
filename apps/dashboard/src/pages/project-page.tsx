@@ -1,34 +1,30 @@
-import {
-  ChecklistIcon,
-  CopyIcon,
-  HistoryIcon,
-  PencilIcon,
-  RepoIcon,
-  RocketIcon,
-  StackIcon,
-  TableIcon,
-} from '@primer/octicons-react';
-import { Button, Flash, PageHeader, Spinner, Stack, UnderlineNav } from '@primer/react';
+import { CopyIcon } from '@primer/octicons-react';
+import { Banner, Button, Flash, Stack } from '@primer/react';
 import { SenvApiError } from '@senv/api-client';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { matrixNote } from '../local/link-status';
+import { linkStatus } from '../local/link-status';
 import { useLocalLinks } from '../local/queries';
 import { CopyDialog } from '../project/copy-dialog';
 import { EnvironmentEditor } from '../project/environment-editor';
 import { ExampleSourcePanel } from '../project/example-source';
-import { KeySchemaPanel } from '../project/key-schema';
+import { KeySchemaPanel, PublicPrefixesPanel } from '../project/key-schema';
 import { Matrix } from '../project/matrix';
 import { ProjectTargets } from '../project/project-targets';
 import {
   type EnvironmentName,
   type EnvironmentValues,
+  type KeySchema,
   useEnvironmentValues,
   useKeySchema,
   useProject,
 } from '../project/queries';
+import { isRequiredIn } from '../project/required';
 import { VersionHistory } from '../project/version-history';
-import list from '../ui/list-box.module.css';
+import table from '../ui/data-table.module.css';
+import { Loading, WithSidebar } from '../ui/page';
+import { Status } from '../ui/status';
+import styles from './project-page.module.css';
 
 export type ProjectTab = 'values' | 'history' | 'schema' | 'targets';
 
@@ -45,7 +41,7 @@ export function ProjectPage({
   const info = useProject(project);
   const navigate = useNavigate();
 
-  if (info.isPending) return <Spinner />;
+  if (info.isPending) return <Loading />;
   if (info.isError) {
     return (
       <Flash variant="danger">
@@ -55,79 +51,37 @@ export function ProjectPage({
       </Flash>
     );
   }
-  const { displayName, kind, environments: envs } = info.data;
+  const { kind, environments: envs } = info.data;
 
+  if (tab === 'values') return <ProjectValues project={project} kind={kind} envs={envs} />;
+  if (tab === 'targets') return <ProjectTargets project={project} envs={envs} />;
+  if (tab === 'schema') {
+    return (
+      <WithSidebar
+        sidebar={
+          <>
+            {kind === 'app' && <ExampleSourcePanel project={project} />}
+            <PublicPrefixesPanel project={project} />
+          </>
+        }
+      >
+        <KeySchemaPanel project={project} envs={envs} />
+      </WithSidebar>
+    );
+  }
   return (
-    <Stack gap="normal">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.LeadingVisual>
-            {kind === 'shared' ? <StackIcon /> : <RepoIcon />}
-          </PageHeader.LeadingVisual>
-          <PageHeader.Title as="h2">{project}</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>{displayName}</PageHeader.Description>
-      </PageHeader>
-      <UnderlineNav aria-label="프로젝트 메뉴">
-        <UnderlineNav.Item
-          as={Link}
-          to={`/projects/${project}`}
-          icon={TableIcon}
-          aria-current={tab === 'values' ? 'page' : undefined}
-        >
-          값
-        </UnderlineNav.Item>
-        <UnderlineNav.Item
-          as={Link}
-          to={`/projects/${project}/history`}
-          icon={HistoryIcon}
-          aria-current={tab === 'history' ? 'page' : undefined}
-        >
-          버전 기록
-        </UnderlineNav.Item>
-        <UnderlineNav.Item
-          as={Link}
-          to={`/projects/${project}/schema`}
-          icon={ChecklistIcon}
-          aria-current={tab === 'schema' ? 'page' : undefined}
-        >
-          키 스키마
-        </UnderlineNav.Item>
-        {kind === 'app' && (
-          <UnderlineNav.Item
-            as={Link}
-            to={`/projects/${project}/targets`}
-            icon={RocketIcon}
-            aria-current={tab === 'targets' ? 'page' : undefined}
-          >
-            배포
-          </UnderlineNav.Item>
-        )}
-      </UnderlineNav>
-      {tab === 'values' ? (
-        <ProjectValues project={project} kind={kind} envs={envs} />
-      ) : tab === 'schema' ? (
-        <Stack gap="normal">
-          {kind === 'app' && <ExampleSourcePanel project={project} />}
-          <KeySchemaPanel project={project} envs={envs} />
-        </Stack>
-      ) : tab === 'targets' ? (
-        <ProjectTargets project={project} envs={envs} />
-      ) : (
-        <VersionHistory
-          project={project}
-          envs={envs}
-          env={env ?? 'local'}
-          onEnvChange={(next) =>
-            navigate({
-              to: '/projects/$project/history',
-              params: { project },
-              search: { env: next },
-            })
-          }
-        />
-      )}
-    </Stack>
+    <VersionHistory
+      project={project}
+      envs={envs}
+      env={env ?? 'local'}
+      onEnvChange={(next) =>
+        navigate({
+          to: '/projects/$project/history',
+          params: { project },
+          search: { env: next },
+        })
+      }
+    />
   );
 }
 
@@ -151,7 +105,7 @@ function ProjectValues({
   } | null>(null);
   const [copying, setCopying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  if (results.some((result) => result.isPending)) return <Spinner />;
+  if (results.some((result) => result.isPending)) return <Loading />;
   if (results.some((result) => result.isError)) {
     return <Flash variant="danger">값을 불러오지 못했습니다.</Flash>;
   }
@@ -161,39 +115,64 @@ function ProjectValues({
     const data = results[index]?.data;
     if (data) values[env] = data;
   });
-  const keys = new Set(envs.flatMap((env) => Object.keys(values[env]?.variables ?? {})));
+  const required = (schema.data?.keys ?? []).filter((entry) => entry.required);
+  const keys = new Set([
+    ...envs.flatMap((env) => Object.keys(values[env]?.variables ?? {})),
+    ...(schema.data?.keys ?? []).map((entry) => entry.key),
+  ]);
   const exampleKey = [...keys].sort()[0] ?? 'KEY';
   const editingValues = editing && values[editing.env];
+  const startEditing = (env: EnvironmentName, initialChanges?: Record<string, string>) => {
+    setNotice(null);
+    setEditing({ env, initialChanges });
+  };
+
+  if (editing && editingValues) {
+    return (
+      <EnvironmentEditor
+        key={editing.env}
+        project={project}
+        values={editingValues}
+        schema={schema.data?.keys}
+        initialChanges={editing.initialChanges}
+        onCancel={() => setEditing(null)}
+        onPublished={(version) => {
+          setEditing(null);
+          setNotice(`게시했습니다: ${editing.env} v${version}`);
+        }}
+      />
+    );
+  }
 
   return (
     <Stack gap="normal">
-      {kind === 'shared' && (
-        <Flash>
-          여러 프로젝트가 같이 쓰는 값입니다. 다른 프로젝트에서는 {'${shared.'}
-          {exampleKey}
-          {'}'}처럼 참조합니다.
-        </Flash>
-      )}
-      {notice && <Flash variant="success">{notice}</Flash>}
-      {!editing && (
-        <Stack direction="horizontal" gap="condensed" justify="end" wrap="wrap">
-          <Button leadingVisual={CopyIcon} onClick={() => setCopying(true)}>
-            환경 간 복사
-          </Button>
-          {envs.map((env) => (
-            <Button
-              key={env}
-              leadingVisual={PencilIcon}
-              onClick={() => {
-                setNotice(null);
-                setEditing({ env });
-              }}
-            >
-              {env} 편집
-            </Button>
-          ))}
-        </Stack>
-      )}
+      {notice && <Banner variant="success" title={notice} onDismiss={() => setNotice(null)} />}
+      <div className={styles.toolbar}>
+        <div className={styles.summary}>
+          <span className={table.name}>키 {keys.size}개</span>
+          {kind === 'shared' ? (
+            <span className={table.muted}>
+              다른 프로젝트에서{' '}
+              <code className={table.mono}>
+                {'${shared.'}
+                {exampleKey}
+                {'}'}
+              </code>
+              처럼 참조합니다
+            </span>
+          ) : (
+            <MissingRequired required={required} envs={envs} values={values} />
+          )}
+          {myLink && (
+            <Link to="/me/local" className={styles.myPc}>
+              <Status tone={linkStatus(myLink).tone}>{linkStatus(myLink).text}</Status>
+            </Link>
+          )}
+        </div>
+        <Button leadingVisual={CopyIcon} onClick={() => setCopying(true)}>
+          환경 간 복사
+        </Button>
+      </div>
       {copying && (
         <CopyDialog
           envs={envs}
@@ -201,35 +180,32 @@ function ProjectValues({
           onClose={() => setCopying(false)}
           onApply={(target, changes) => {
             setCopying(false);
-            setNotice(null);
-            setEditing({ env: target, initialChanges: changes });
+            startEditing(target, changes);
           }}
         />
       )}
-      {editing && editingValues ? (
-        <EnvironmentEditor
-          key={editing.env}
-          project={project}
-          values={editingValues}
-          initialChanges={editing.initialChanges}
-          onCancel={() => setEditing(null)}
-          onPublished={(version) => {
-            setEditing(null);
-            setNotice(`게시했습니다: ${editing.env} v${version}`);
-          }}
-        />
-      ) : keys.size === 0 ? (
-        <div className={list.box}>
-          <p className={list.empty}>아직 값이 없습니다. 위의 편집 버튼으로 값을 추가하세요.</p>
-        </div>
-      ) : (
-        <Matrix
-          envs={envs}
-          values={values}
-          schema={schema.data?.keys}
-          localNote={myLink ? matrixNote(myLink) : undefined}
-        />
-      )}
+      <Matrix envs={envs} values={values} schema={schema.data?.keys} onEdit={startEditing} />
     </Stack>
   );
+}
+
+/** 표 위 한 줄: 게시를 막는 필수 값 누락이 어느 환경에 있는지 */
+function MissingRequired({
+  required,
+  envs,
+  values,
+}: {
+  required: KeySchema[];
+  envs: EnvironmentName[];
+  values: Partial<Record<EnvironmentName, EnvironmentValues>>;
+}) {
+  const missing = envs.flatMap((env) => {
+    const count = required.filter(
+      (entry) => isRequiredIn(entry, env) && values[env]?.variables[entry.key] === undefined,
+    ).length;
+    return count > 0 ? [`${env}에 필수 값 ${count}개`] : [];
+  });
+  if (required.length === 0) return null;
+  if (missing.length === 0) return <Status tone="ok">필수 값이 모두 있습니다</Status>;
+  return <Status tone="danger">{missing.join(', ')}가 없습니다</Status>;
 }

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
+import { answerConfirm, pickFromMenu } from '../testing/row-menu';
 
 const ENVS = ['local', 'development', 'production'] as const;
 const at = '2026-10-08T05:00:00.000Z';
@@ -58,8 +59,34 @@ describe('프로젝트 배포 탭', () => {
     const item = row('stream-api-prod');
     expect(item.getByText('production')).toBeInTheDocument();
     expect(item.getByText(/coolify-main/)).toBeInTheDocument();
-    expect(item.getByText(/v3 반영/)).toBeInTheDocument();
-    expect(item.getByText('성공')).toBeInTheDocument();
+    expect(item.getByText(/게시하면 자동 반영/)).toBeInTheDocument();
+    expect(item.getByText(/^v3 반영됨/)).toBeInTheDocument();
+  });
+
+  it('반영에 실패했으면 이유와 마지막으로 반영된 버전을 보여주고 다시 시도하게 한다', async () => {
+    const failed = mapping({
+      lastRun: {
+        status: 'failed',
+        trigger: 'publish',
+        action: null,
+        error: 'Coolify 오류 (502)',
+        at,
+      },
+    });
+    renderApp('/projects/server/targets', server('member', [failed]));
+
+    await screen.findByText('stream-api-prod');
+    const item = row('stream-api-prod');
+    expect(item.getByText(/Coolify 오류 \(502\)/)).toBeInTheDocument();
+    expect(item.getByText(/마지막 반영 v3/)).toBeInTheDocument();
+    expect(item.queryByText(/반영됨/)).not.toBeInTheDocument();
+    expect(item.getByRole('button', { name: 'stream-api-prod 다시 시도' })).toBeInTheDocument();
+  });
+
+  it('한 번도 반영하지 않았으면 그렇게 알려준다', async () => {
+    const fresh = mapping({ lastSync: null, lastRun: null });
+    renderApp('/projects/server/targets', server('member', [fresh]));
+    expect(await screen.findByText('아직 반영하지 않았습니다')).toBeInTheDocument();
   });
 
   it('지금 동기화는 바뀔 키와 반영 후 동작을 확인한 뒤 실행한다', async () => {
@@ -106,16 +133,33 @@ describe('프로젝트 배포 탭', () => {
     ).toBeInTheDocument();
   });
 
-  it('드리프트가 있으면 알리고, 원격 값을 가져올 수 있다', async () => {
+  it('드리프트가 있으면 바뀐 키를 알리고, 덮어쓸지 가져올지 고르게 한다', async () => {
     const api = server('member', [mapping({ driftKeys: ['A', 'B'] })]).reply(
       'POST',
       '/api/v1/targets/mappings/m1/import',
       { status: 201, body: { version: 4, keys: ['A', 'B'] } },
     );
+    api.reply('GET', '/api/v1/targets/mappings/m1/plan', {
+      status: 200,
+      body: {
+        version: 3,
+        sharedVersion: 1,
+        add: [],
+        change: ['A', 'B'],
+        remove: [],
+        unchanged: 1,
+        action: 'restart',
+      },
+    });
     const { user: actor } = renderApp('/projects/server/targets', api);
 
-    expect(await screen.findByText(/Coolify에서 직접 바뀐 키: A, B/)).toBeInTheDocument();
-    await actor.click(screen.getByRole('button', { name: 'stream-api-prod 가져오기' }));
+    expect(await screen.findByText(/Coolify에서 누군가 직접 바꿨습니다/)).toHaveTextContent('A, B');
+    expect(screen.getByText('senv와 다른 키 2개')).toBeInTheDocument();
+    await actor.click(screen.getByRole('button', { name: 'senv 값으로 덮어쓰기' }));
+    const sync = await screen.findByRole('dialog', { name: 'stream-api-prod 동기화' });
+    await actor.click(within(sync).getByRole('button', { name: '취소' }));
+
+    await actor.click(screen.getByRole('button', { name: 'Coolify 값 가져오기' }));
     await actor.click(
       within(screen.getByRole('dialog', { name: '원격 값 가져오기' })).getByRole('button', {
         name: '가져오기',
@@ -163,7 +207,7 @@ describe('프로젝트 배포 탭', () => {
     });
     const { user: actor } = renderApp('/projects/server/targets', api);
 
-    await actor.click(await screen.findByRole('button', { name: 'stream-api-prod 기록' }));
+    await pickFromMenu(actor, 'stream-api-prod', '동기화 기록');
     expect(await screen.findByText(/Coolify 오류 \(502\)/)).toBeInTheDocument();
     expect(screen.getByText(/v3 · A/)).toBeInTheDocument();
   });
@@ -247,9 +291,24 @@ describe('프로젝트 배포 탭', () => {
     );
   });
 
-  it('멤버에게는 매핑 추가가 없다', async () => {
-    renderApp('/projects/server/targets', server('member'));
-    await screen.findByText('stream-api-prod');
+  it('멤버에게는 매핑 추가와 삭제가 없다', async () => {
+    const { user: actor } = renderApp('/projects/server/targets', server('member'));
+    await actor.click(await screen.findByRole('button', { name: 'stream-api-prod 더 보기' }));
+    expect(await screen.findByRole('menuitem', { name: '드리프트 확인' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '매핑 삭제' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '매핑 추가' })).not.toBeInTheDocument();
+  });
+
+  it('관리자는 한 번 더 확인하고 매핑을 지운다', async () => {
+    const api = server('admin').reply('DELETE', '/api/v1/targets/mappings/m1', { status: 204 });
+    const { user: actor } = renderApp('/projects/server/targets', api);
+
+    await pickFromMenu(actor, 'stream-api-prod', '매핑 삭제');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Coolify에 이미 들어간 값은 그대로 남습니다',
+    );
+    expect(api.requests.some((r) => r.method === 'DELETE')).toBe(false);
+    await answerConfirm(actor, '매핑 삭제');
+    await waitFor(() => expect(api.requests.some((r) => r.method === 'DELETE')).toBe(true));
   });
 });

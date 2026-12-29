@@ -1,4 +1,4 @@
-import { PencilIcon, PlusIcon, TrashIcon } from '@primer/octicons-react';
+import { GlobeIcon, LockIcon, PencilIcon, PlusIcon, TrashIcon } from '@primer/octicons-react';
 import {
   Button,
   Checkbox,
@@ -6,9 +6,8 @@ import {
   Dialog,
   Flash,
   FormControl,
-  Label,
+  IconButton,
   Select,
-  Spinner,
   Stack,
   TextInput,
 } from '@primer/react';
@@ -19,8 +18,10 @@ import { useState } from 'react';
 import { useApi } from '../api-context';
 import { useMe } from '../auth/use-me';
 import table from '../ui/data-table.module.css';
-import list from '../ui/list-box.module.css';
-import panel from '../ui/panel.module.css';
+import { Loading, PageTitle, SidebarSection } from '../ui/page';
+import { RowMenu } from '../ui/row-menu';
+import { Status } from '../ui/status';
+import styles from './key-schema.module.css';
 import { type KeySchema, schemaKey, useEnvironmentValues, useKeySchema } from './queries';
 
 type KeyFields = Omit<KeySchema, 'key'>;
@@ -67,7 +68,7 @@ export function KeySchemaPanel({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: schemaKey(project) }),
   });
 
-  if (schema.isPending) return <Spinner />;
+  if (schema.isPending) return <Loading />;
   if (schema.isError) return <Flash variant="danger">키 스키마를 불러오지 못했습니다.</Flash>;
 
   const registered = new Set(schema.data.keys.map((entry) => entry.key));
@@ -75,120 +76,135 @@ export function KeySchemaPanel({
   const unregistered = [...used].filter((key) => !registered.has(key)).sort();
 
   return (
-    <Stack gap="normal">
-      <PublicPrefixes project={project} prefixes={schema.data.publicPrefixes} />
-      <Stack direction="horizontal" justify="end">
-        <Button
-          variant="primary"
-          leadingVisual={PlusIcon}
-          onClick={() => setEditing({ title: '키 추가', fields: DEFAULT_FIELDS })}
-        >
-          키 추가
-        </Button>
-      </Stack>
+    <>
+      <PageTitle
+        title="키 스키마"
+        description="여기 등록한 타입과 필수 여부로 게시할 때 값을 검사합니다."
+        actions={
+          <Button
+            variant="primary"
+            leadingVisual={PlusIcon}
+            onClick={() => setEditing({ title: '키 추가', fields: DEFAULT_FIELDS })}
+          >
+            키 추가
+          </Button>
+        }
+      />
       {remove.isError && (
         <Flash variant="danger">
           {remove.error instanceof SenvApiError ? remove.error.message : '지우지 못했습니다.'}
         </Flash>
       )}
-      {schema.data.keys.length === 0 ? (
-        <div className={list.box}>
-          <p className={list.empty}>
-            아직 등록한 키가 없습니다. 키마다 타입과 공개 여부를 등록하면 게시할 때 검사합니다.
-          </p>
-        </div>
-      ) : (
-        <div className={table.container}>
-          <table className={table.table}>
-            <thead>
-              <tr>
-                <th scope="col">키</th>
-                <th scope="col">타입</th>
-                <th scope="col">공개 여부</th>
-                <th scope="col">필수</th>
-                <th scope="col">설명</th>
-                <th scope="col" className={table.actions}>
-                  관리
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {schema.data.keys.map((entry) => (
-                <tr key={entry.key}>
-                  <th scope="row" className={table.key}>
-                    {entry.key}
-                  </th>
-                  <td>
-                    <Label>{entry.type}</Label>
-                  </td>
-                  <td>
-                    <Label variant={entry.visibility === 'public' ? 'success' : 'secondary'}>
-                      {entry.visibility}
-                    </Label>
-                  </td>
-                  <td>
-                    <Stack direction="horizontal" gap="condensed" align="center" wrap="wrap">
-                      {entry.required && <Label variant="danger">필수</Label>}
-                      {entry.required && entry.optionalIn.length > 0 && (
-                        <span className={table.muted}>{entry.optionalIn.join('·')} 제외</span>
-                      )}
-                      {entry.buildTime && <Label variant="attention">빌드 시점</Label>}
-                    </Stack>
-                  </td>
-                  <td className={table.muted}>{entry.description}</td>
-                  <td className={table.actions}>
-                    <Stack direction="horizontal" gap="condensed" justify="end">
-                      <Button
-                        size="small"
-                        variant="invisible"
-                        leadingVisual={PencilIcon}
-                        aria-label={`${entry.key} 편집`}
-                        onClick={() =>
-                          setEditing({ title: `${entry.key} 편집`, key: entry.key, fields: entry })
-                        }
-                      >
-                        편집
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="invisible"
-                        leadingVisual={TrashIcon}
-                        aria-label={`${entry.key} 삭제`}
-                        disabled={remove.isPending}
-                        onClick={() => remove.mutate(entry.key)}
-                      >
-                        삭제
-                      </Button>
-                    </Stack>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {unregistered.length > 0 && (
-        <section className={panel.panel} aria-labelledby="unregistered-title">
-          <h3 id="unregistered-title" className={panel.title}>
-            스키마에 없는 키
-          </h3>
-          <ul className={list.box}>
+      <div className={table.container}>
+        <table className={`${table.table} ${styles.table}`}>
+          <thead>
+            <tr>
+              <th scope="col">키</th>
+              <th scope="col">타입</th>
+              <th scope="col">공개 여부</th>
+              <th scope="col">필수</th>
+              <th scope="col" className={table.actions}>
+                관리
+              </th>
+            </tr>
+          </thead>
+          <tbody>
             {unregistered.map((key) => (
-              <li key={key} className={list.row}>
-                <code className={table.key}>{key}</code>
-                <Button
-                  size="small"
-                  style={{ marginLeft: 'auto' }}
-                  aria-label={`${key} 등록`}
-                  onClick={() => setEditing({ title: `${key} 등록`, key, fields: DEFAULT_FIELDS })}
-                >
-                  등록
-                </Button>
-              </li>
+              <tr key={key}>
+                <th scope="row">
+                  <code className={table.key}>{key}</code>
+                  <span className={table.sub}>값은 있지만 스키마에 없습니다</span>
+                </th>
+                <td colSpan={3}>
+                  <Status tone="attention">등록 안 됨</Status>
+                </td>
+                <td className={table.actions}>
+                  <div className={styles.actions}>
+                    <Button
+                      size="small"
+                      aria-label={`${key} 등록`}
+                      onClick={() =>
+                        setEditing({ title: `${key} 등록`, key, fields: DEFAULT_FIELDS })
+                      }
+                    >
+                      등록
+                    </Button>
+                  </div>
+                </td>
+              </tr>
             ))}
-          </ul>
-        </section>
-      )}
+            {schema.data.keys.map((entry) => (
+              <tr key={entry.key}>
+                <th scope="row">
+                  <code className={table.key}>{entry.key}</code>
+                  {entry.description && <span className={table.sub}>{entry.description}</span>}
+                </th>
+                <td>
+                  <span className={table.mono}>{entry.type}</span>
+                </td>
+                <td>
+                  <span className={styles.visibility}>
+                    {entry.visibility === 'public' ? <GlobeIcon /> : <LockIcon />}
+                    {entry.visibility}
+                  </span>
+                </td>
+                <td>
+                  {entry.required ? (
+                    <>
+                      필수
+                      {entry.optionalIn.length > 0 && (
+                        <span className={table.muted}> ({entry.optionalIn.join('·')} 제외)</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className={styles.optional}>선택</span>
+                  )}
+                  {entry.buildTime && <span className={table.sub}>바뀌면 다시 빌드</span>}
+                </td>
+                <td className={table.actions}>
+                  <div className={styles.actions}>
+                    <IconButton
+                      size="small"
+                      variant="invisible"
+                      icon={PencilIcon}
+                      aria-label={`${entry.key} 편집`}
+                      onClick={() =>
+                        setEditing({ title: `${entry.key} 편집`, key: entry.key, fields: entry })
+                      }
+                    />
+                    <RowMenu
+                      label={entry.key}
+                      items={[
+                        {
+                          label: '스키마에서 삭제',
+                          icon: TrashIcon,
+                          disabled: remove.isPending,
+                          onSelect: () => remove.mutate(entry.key),
+                          danger: {
+                            title: `${entry.key}를 스키마에서 지울까요?`,
+                            body: '값은 그대로 남고, 게시할 때 이 키를 더 이상 검사하지 않습니다.',
+                            confirm: '스키마에서 삭제',
+                          },
+                        },
+                      ]}
+                    />
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {schema.data.keys.length === 0 && unregistered.length === 0 && (
+              <tr>
+                <td colSpan={5}>
+                  <span className={table.muted}>
+                    아직 등록한 키가 없습니다. 키마다 타입과 공개 여부를 등록하면 게시할 때
+                    검사합니다.
+                  </span>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
       {editing && (
         <KeySchemaDialog
           project={project}
@@ -197,7 +213,7 @@ export function KeySchemaPanel({
           onClose={() => setEditing(null)}
         />
       )}
-    </Stack>
+    </>
   );
 }
 
@@ -358,7 +374,9 @@ function KeySchemaDialog({
 }
 
 /** 클라이언트 번들에 들어가는 키의 접두사. 관리자만 바꾼다 */
-function PublicPrefixes({ project, prefixes }: { project: string; prefixes: string[] }) {
+export function PublicPrefixesPanel({ project }: { project: string }) {
+  const schema = useKeySchema(project);
+  const prefixes = schema.data?.publicPrefixes ?? [];
   const api = useApi();
   const queryClient = useQueryClient();
   const me = useMe();
@@ -378,37 +396,34 @@ function PublicPrefixes({ project, prefixes }: { project: string; prefixes: stri
   });
 
   return (
-    <section className={panel.panel} aria-labelledby="public-prefixes-title">
+    <SidebarSection
+      title="공개 접두사"
+      action={
+        me.data?.role === 'admin' &&
+        draft === null && (
+          <IconButton
+            size="small"
+            variant="invisible"
+            icon={PencilIcon}
+            aria-label="공개 접두사 편집"
+            onClick={() => setDraft(prefixes.join(', '))}
+          />
+        )
+      }
+    >
       <Stack gap="condensed">
-        <h3 id="public-prefixes-title" className={panel.title}>
-          공개 접두사
-        </h3>
-        <p className={table.muted}>
-          이 접두사로 시작하는 키는 클라이언트 번들에 들어갑니다(예: Vite는 VITE_, Expo는
-          EXPO_PUBLIC_). 이런 키가 secret이면 senv pull·run이 멈춥니다.
-        </p>
         {draft === null ? (
-          <Stack direction="horizontal" gap="condensed" align="center" wrap="wrap">
+          <div className={styles.prefixes}>
             {prefixes.length === 0 ? (
               <span className={table.muted}>없음</span>
             ) : (
               prefixes.map((prefix) => (
-                <Label key={prefix} variant="accent">
+                <code key={prefix} className={styles.prefix}>
                   {prefix}
-                </Label>
+                </code>
               ))
             )}
-            {me.data?.role === 'admin' && (
-              <Button
-                size="small"
-                leadingVisual={PencilIcon}
-                aria-label="공개 접두사 편집"
-                onClick={() => setDraft(prefixes.join(', '))}
-              >
-                편집
-              </Button>
-            )}
-          </Stack>
+          </div>
         ) : (
           <Stack gap="condensed">
             {save.isError && (
@@ -445,7 +460,11 @@ function PublicPrefixes({ project, prefixes }: { project: string; prefixes: stri
             </Stack>
           </Stack>
         )}
+        <p>
+          이 접두사로 시작하는 키는 브라우저나 앱에 그대로 들어갑니다. secret으로 등록돼 있으면 senv
+          pull·run이 멈춥니다.
+        </p>
       </Stack>
-    </section>
+    </SidebarSection>
   );
 }

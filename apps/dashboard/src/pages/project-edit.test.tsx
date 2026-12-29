@@ -68,9 +68,13 @@ describe('환경별 편집과 게시', () => {
 
     const review = screen.getByRole('region', { name: '게시할 변경' });
     expect(within(review).getByText('API_URL')).toBeInTheDocument();
+    // 이전 값과 새 값을 함께 보여주되, 눌러야 보인다
     expect(within(review).queryByText('https://new')).not.toBeInTheDocument();
+    await actor.click(within(review).getByRole('button', { name: 'API_URL 값 보기' }));
+    expect(within(review).getByText('http://old')).toBeInTheDocument();
+    expect(within(review).getByText('https://new')).toBeInTheDocument();
     await actor.type(within(review).getByRole('textbox', { name: '게시 메시지' }), 'API 주소 변경');
-    await actor.click(within(review).getByRole('button', { name: '게시' }));
+    await actor.click(within(review).getByRole('button', { name: 'local v3 게시' }));
 
     expect(await screen.findByText(/게시했습니다.*local v3/)).toBeInTheDocument();
     expect(publishRequest(api)?.body).toEqual({
@@ -87,10 +91,10 @@ describe('환경별 편집과 게시', () => {
 
     await actor.type(screen.getByRole('textbox', { name: '새 키' }), 'REDIS_URL');
     await actor.type(screen.getByRole('textbox', { name: '새 값' }), 'redis://localhost');
-    await actor.click(screen.getByRole('button', { name: '추가' }));
+    await actor.click(screen.getByRole('button', { name: '키 추가' }));
     await actor.click(screen.getByRole('button', { name: 'DEBUG 삭제' }));
     await actor.click(screen.getByRole('button', { name: '변경 확인' }));
-    await actor.click(screen.getByRole('button', { name: '게시' }));
+    await actor.click(screen.getByRole('button', { name: 'local v3 게시' }));
 
     await screen.findByText(/게시했습니다/);
     expect(publishRequest(api)?.body).toMatchObject({
@@ -102,11 +106,12 @@ describe('환경별 편집과 게시', () => {
     const api = server().reply('POST', '/api/v1/projects/web/envs/local/versions', published());
     const { user: actor } = await openEditor(api);
 
+    await actor.click(screen.getByRole('button', { name: '.env 붙여넣기' }));
     await actor.click(screen.getByRole('textbox', { name: '.env 붙여넣기' }));
     await actor.paste('API_URL=https://pasted\nNEW_ONE="hello world"\n');
     await actor.click(screen.getByRole('button', { name: '붙여넣은 값 적용' }));
     await actor.click(screen.getByRole('button', { name: '변경 확인' }));
-    await actor.click(screen.getByRole('button', { name: '게시' }));
+    await actor.click(screen.getByRole('button', { name: 'local v3 게시' }));
 
     await screen.findByText(/게시했습니다/);
     expect(publishRequest(api)?.body).toMatchObject({
@@ -120,15 +125,97 @@ describe('환경별 편집과 게시', () => {
 
     await actor.type(screen.getByRole('textbox', { name: '새 키' }), 'bad-key');
     await actor.type(screen.getByRole('textbox', { name: '새 값' }), 'x');
-    await actor.click(screen.getByRole('button', { name: '추가' }));
+    await actor.click(screen.getByRole('button', { name: '키 추가' }));
 
     expect(screen.getByText(/대문자·숫자·밑줄/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '변경 확인' })).toBeDisabled();
   });
 
-  it('바뀐 것이 없으면 변경 확인을 누를 수 없다', async () => {
-    await openEditor(server());
+  it('바뀐 것이 없으면 변경 확인을 누를 수 없고, 바꾸면 종류별로 몇 개인지 알려준다', async () => {
+    const { user: actor } = await openEditor(server());
+    expect(screen.getByText('아직 바꾼 것이 없습니다')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '변경 확인' })).toBeDisabled();
+
+    await actor.type(screen.getByRole('textbox', { name: 'API_URL 값' }), '/v2');
+    await actor.click(screen.getByRole('button', { name: 'DEBUG 삭제' }));
+    expect(screen.getByText('변경 1, 삭제 1')).toBeInTheDocument();
+    await actor.click(screen.getByRole('button', { name: 'DEBUG 되살리기' }));
+    expect(screen.getByText('변경 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '변경 확인' })).toBeEnabled();
+  });
+
+  it('게시한 값이 없는 환경은 붙여넣기 칸을 처음부터 열어 둔다', async () => {
+    const { user: actor } = renderApp('/projects/web', server());
+    await actor.click(await screen.findByRole('button', { name: 'production 편집' }));
+    expect(screen.getByRole('textbox', { name: '.env 붙여넣기' })).toBeInTheDocument();
+  });
+
+  describe('스키마에 있는데 값이 없는 키', () => {
+    const entry = (key: string, overrides: Record<string, unknown> = {}) => ({
+      key,
+      type: 'string',
+      visibility: 'secret',
+      required: false,
+      optionalIn: [],
+      buildTime: false,
+      description: '',
+      ...overrides,
+    });
+    /** local에 필수 PAY_KEY와 선택 SENTRY_DSN이 비어 있다. WEB_ONLY는 local에서 없어도 된다 */
+    const withSchema = () =>
+      server().reply('GET', '/api/v1/projects/web/schema', {
+        status: 200,
+        body: {
+          publicPrefixes: [],
+          keys: [
+            entry('PAY_KEY', { required: true, description: '결제 키' }),
+            entry('SENTRY_DSN'),
+            entry('WEB_ONLY', { required: true, optionalIn: ['local'] }),
+          ],
+        },
+      });
+    const row = (key: string) =>
+      within(
+        screen.getByRole('rowheader', { name: new RegExp(`^${key}`) }).closest('tr') as HTMLElement,
+      );
+
+    it('표에 함께 보이고, 넣기를 누르면 바로 입력한다', async () => {
+      const { user: actor } = await openEditor(withSchema());
+
+      expect(row('PAY_KEY').getByText('필수 값 없음')).toBeInTheDocument();
+      expect(row('PAY_KEY').getByText('결제 키')).toBeInTheDocument();
+      expect(row('SENTRY_DSN').getByText('값 없음')).toBeInTheDocument();
+      expect(row('WEB_ONLY').getByText('값 없음')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '변경 확인' })).toBeDisabled();
+
+      await actor.click(screen.getByRole('button', { name: 'SENTRY_DSN 값 넣기' }));
+      expect(screen.getByRole('textbox', { name: 'SENTRY_DSN 값' })).toHaveFocus();
+      await actor.keyboard('https://sentry');
+      expect(screen.getByText('추가 1')).toBeInTheDocument();
+    });
+
+    it('필수 값이 없거나 빈 채로면 이유를 알리고 게시를 막는다 (PRD 7.2)', async () => {
+      const { user: actor } = await openEditor(withSchema());
+      await actor.type(screen.getByRole('textbox', { name: 'API_URL 값' }), '/v2');
+      await actor.click(screen.getByRole('button', { name: '변경 확인' }));
+
+      const review = within(screen.getByRole('region', { name: '게시할 변경' }));
+      expect(review.getByText(/필수 값이 없어 게시할 수 없습니다/)).toHaveTextContent('PAY_KEY');
+      expect(review.queryByText('WEB_ONLY')).not.toBeInTheDocument();
+      expect(review.getByRole('button', { name: 'local v3 게시' })).toBeDisabled();
+
+      // 칸만 만들고 비워 두면 서버도 누락으로 본다
+      await actor.click(review.getByRole('button', { name: '편집으로 돌아가기' }));
+      await actor.click(screen.getByRole('button', { name: 'PAY_KEY 값 넣기' }));
+      await actor.click(screen.getByRole('button', { name: '변경 확인' }));
+      expect(screen.getByRole('button', { name: 'local v3 게시' })).toBeDisabled();
+
+      await actor.click(screen.getByRole('button', { name: '편집으로 돌아가기' }));
+      await actor.type(screen.getByRole('textbox', { name: 'PAY_KEY 값' }), 'live');
+      await actor.click(screen.getByRole('button', { name: '변경 확인' }));
+      expect(screen.getByRole('button', { name: 'local v3 게시' })).toBeEnabled();
+      expect(screen.queryByText(/필수 값이 없어/)).not.toBeInTheDocument();
+    });
   });
 
   it('그 사이 다른 게시가 있었으면(409) 최신 값을 다시 불러오라고 안내한다', async () => {
@@ -143,7 +230,7 @@ describe('환경별 편집과 게시', () => {
     const { user: actor } = await openEditor(api);
     await actor.type(screen.getByRole('textbox', { name: 'API_URL 값' }), '/x');
     await actor.click(screen.getByRole('button', { name: '변경 확인' }));
-    await actor.click(screen.getByRole('button', { name: '게시' }));
+    await actor.click(screen.getByRole('button', { name: 'local v3 게시' }));
 
     expect(await screen.findByText(/현재 v4/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '최신 값 불러오기' })).toBeInTheDocument();
@@ -164,7 +251,7 @@ describe('환경별 편집과 게시', () => {
     // user-event는 `{`를 특수 키로 읽으므로 `{{`로 적는다
     await actor.type(screen.getByRole('textbox', { name: 'API_URL 값' }), '${{shared.NOPE}');
     await actor.click(screen.getByRole('button', { name: '변경 확인' }));
-    await actor.click(screen.getByRole('button', { name: '게시' }));
+    await actor.click(screen.getByRole('button', { name: 'local v3 게시' }));
 
     expect(
       await screen.findByText(/API_URL.*\$\{shared\.NOPE\}.*공유 그룹에 없습니다/),
@@ -186,6 +273,7 @@ describe('환경별 편집과 게시', () => {
     const api = server().reply('POST', '/api/v1/projects/web/envs/local/versions', published());
     const { user: actor } = await openEditor(api);
 
+    await actor.click(screen.getByRole('button', { name: '.env 붙여넣기' }));
     await actor.click(screen.getByRole('textbox', { name: '.env 붙여넣기' }));
     await actor.paste('API_URL=https://pasted\nNEW_ONE=1\n');
 
@@ -197,7 +285,7 @@ describe('환경별 편집과 게시', () => {
     await actor.click(deleteDebug);
     await actor.click(screen.getByRole('button', { name: '붙여넣은 값 적용' }));
     await actor.click(screen.getByRole('button', { name: '변경 확인' }));
-    await actor.click(screen.getByRole('button', { name: '게시' }));
+    await actor.click(screen.getByRole('button', { name: 'local v3 게시' }));
 
     await screen.findByText(/게시했습니다/);
     expect(publishRequest(api)?.body).toMatchObject({
@@ -230,7 +318,7 @@ describe('환경 간 복사', () => {
     expect(screen.getByRole('heading', { name: /production 편집/ })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'API_URL 값' })).toHaveValue('http://old');
     await actor.click(screen.getByRole('button', { name: '변경 확인' }));
-    await actor.click(screen.getByRole('button', { name: '게시' }));
+    await actor.click(screen.getByRole('button', { name: 'production v1 게시' }));
 
     await screen.findByText(/게시했습니다.*production v1/);
     expect(

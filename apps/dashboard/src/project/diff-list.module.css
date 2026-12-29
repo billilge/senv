@@ -1,0 +1,36 @@
+.row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--base-size-8);
+  padding: var(--base-size-12) var(--base-size-16);
+}
+
+/* 라벨이 칸 폭만큼 늘어나지 않게 한다 */
+.row > :first-child {
+  justify-self: start;
+}
+
+.row + .row {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.body {
+  display: grid;
+  gap: var(--base-size-4);
+  min-width: 0;
+}
+
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-height: 20px;
+  color: var(--fgColor-muted);
+}
+
+.rest {
+  padding: var(--base-size-12) var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}

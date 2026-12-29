@@ -49,7 +49,11 @@ function server() {
   return api;
 }
 
-const row = (label: string) => within(screen.getByText(label).closest('li') as HTMLLIElement);
+/** 왼쪽 버전 목록의 한 줄 */
+const versionItem = (label: RegExp) =>
+  within(screen.getByRole('list', { name: 'development 버전' })).getByRole('button', {
+    name: label,
+  });
 
 describe('버전 기록', () => {
   it('프로젝트 화면의 버전 기록 탭으로 가면 local 환경의 기록부터 보여준다', async () => {
@@ -65,16 +69,15 @@ describe('버전 기록', () => {
   it('버전을 최신부터 메시지·작성자와 함께 보여주고, 최신 버전에 현재 표시를 단다', async () => {
     renderApp('/projects/web/history?env=development', server());
 
-    expect(await screen.findByText('API 주소 변경')).toBeInTheDocument();
-    expect(row('API 주소 변경').getByText('현재')).toBeInTheDocument();
-    expect(row('API 주소 변경').getByText(/토큰/)).toBeInTheDocument();
-    expect(row('첫 게시').getByText(/alice/)).toBeInTheDocument();
-    expect(row('첫 게시').queryByText('현재')).not.toBeInTheDocument();
+    await screen.findByRole('list', { name: 'development 버전' });
+    expect(versionItem(/API 주소 변경/)).toHaveTextContent(/^v2.*현재.*토큰/);
+    expect(versionItem(/첫 게시/)).toHaveTextContent(/^v1.*alice/);
+    expect(versionItem(/첫 게시/)).not.toHaveTextContent('현재');
   });
 
   it('환경을 바꾸면 그 환경의 기록을 보여준다', async () => {
     const { user: actor, history } = renderApp('/projects/web/history?env=development', server());
-    await screen.findByText('API 주소 변경');
+    await screen.findByRole('list', { name: 'development 버전' });
 
     await actor.click(screen.getByRole('button', { name: 'production' }));
 
@@ -82,20 +85,34 @@ describe('버전 기록', () => {
     expect(new URLSearchParams(history.location.search).get('env')).toBe('production');
   });
 
-  it('이전과 비교하면 바뀐 키를 보여주고 값은 눌러야 보인다', async () => {
+  it('가장 최근 버전에서 바뀐 키를 바로 보여주고, 값은 눌러야 보인다', async () => {
     const { user: actor } = renderApp('/projects/web/history?env=development', server());
 
-    await actor.click(await screen.findByRole('button', { name: 'v2 이전과 비교' }));
+    const detail = within(await screen.findByRole('region', { name: 'v1에서 v2로' }));
+    expect(versionItem(/API 주소 변경/)).toHaveAttribute('aria-current', 'true');
+    expect((await detail.findByText('A')).closest('li')).toHaveTextContent('변경');
+    expect(detail.getByText('B').closest('li')).toHaveTextContent('삭제');
+    expect(detail.getByText('C').closest('li')).toHaveTextContent('추가');
+    expect(detail.queryByText('2')).not.toBeInTheDocument();
+    // 지금 쓰는 버전으로는 되돌릴 것이 없다
+    expect(detail.queryByRole('button', { name: /되돌리기/ })).not.toBeInTheDocument();
 
-    const compare = await screen.findByRole('region', { name: 'v1 → v2 비교' });
-    expect(within(compare).getByText('A').closest('li')).toHaveTextContent('변경');
-    expect(within(compare).getByText('B').closest('li')).toHaveTextContent('삭제');
-    expect(within(compare).getByText('C').closest('li')).toHaveTextContent('추가');
-    expect(within(compare).queryByText('2')).not.toBeInTheDocument();
+    await actor.click(detail.getByRole('button', { name: 'A 값 보기' }));
+    expect(detail.getByText('1')).toBeInTheDocument();
+    expect(detail.getByText('2')).toBeInTheDocument();
+  });
 
-    await actor.click(within(compare).getByRole('button', { name: 'A 값 보기' }));
-    expect(within(compare).getByText('1')).toBeInTheDocument();
-    expect(within(compare).getByText('2')).toBeInTheDocument();
+  it('목록에서 버전을 고르면 그 버전에서 바뀐 키로 바뀐다', async () => {
+    const { user: actor } = renderApp('/projects/web/history?env=development', server());
+    await screen.findByRole('region', { name: 'v1에서 v2로' });
+
+    await actor.click(versionItem(/첫 게시/));
+
+    const detail = within(screen.getByRole('region', { name: '첫 버전에 들어간 키' }));
+    expect((await detail.findByText('B')).closest('li')).toHaveTextContent('추가');
+    expect(versionItem(/첫 게시/)).toHaveAttribute('aria-current', 'true');
+    expect(versionItem(/API 주소 변경/)).not.toHaveAttribute('aria-current', 'true');
+    expect(detail.getByRole('button', { name: 'v1로 되돌리기' })).toBeInTheDocument();
   });
 
   it('되돌리면 바뀔 내용을 확인한 뒤 기준 버전과 함께 요청하고 결과를 알려준다', async () => {
@@ -105,6 +122,8 @@ describe('버전 기록', () => {
     });
     const { user: actor } = renderApp('/projects/web/history?env=development', api);
 
+    await screen.findByRole('list', { name: 'development 버전' });
+    await actor.click(versionItem(/첫 게시/));
     await actor.click(await screen.findByRole('button', { name: 'v1로 되돌리기' }));
     const dialog = await screen.findByRole('dialog', { name: 'v1로 되돌리기' });
     expect(await within(dialog).findByText('C')).toBeInTheDocument();
@@ -129,6 +148,8 @@ describe('버전 기록', () => {
     });
     const { user: actor } = renderApp('/projects/web/history?env=development', api);
 
+    await screen.findByRole('list', { name: 'development 버전' });
+    await actor.click(versionItem(/첫 게시/));
     await actor.click(await screen.findByRole('button', { name: 'v1로 되돌리기' }));
     const dialog = await screen.findByRole('dialog', { name: 'v1로 되돌리기' });
     await actor.click(within(dialog).getByRole('button', { name: '되돌리기' }));

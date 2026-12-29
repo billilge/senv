@@ -1,12 +1,12 @@
-import { PersonAddIcon, XIcon } from '@primer/octicons-react';
-import { Button, Flash, FormControl, Label, Select, Stack, TextInput } from '@primer/react';
+import { XIcon } from '@primer/octicons-react';
+import { Button, Flash, FormControl, IconButton, Select, Stack, TextInput } from '@primer/react';
 import { SenvApiError, unwrap } from '@senv/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useApi } from '../api-context';
 import table from '../ui/data-table.module.css';
-import list from '../ui/list-box.module.css';
-import panel from '../ui/panel.module.css';
+import { SidebarSection } from '../ui/page';
+import styles from './role-assignments.module.css';
 
 const ASSIGNMENTS_KEY = ['role-assignments'] as const;
 
@@ -49,14 +49,11 @@ export function RoleAssignments() {
   };
 
   return (
-    <section className={panel.panel} aria-labelledby="role-assignments-title">
+    <SidebarSection title="역할 미리 지정">
       <Stack gap="normal">
-        <h3 id="role-assignments-title" className={panel.title}>
-          역할 미리 지정
-        </h3>
-        <p className={table.muted}>
-          아직 로그인하지 않은 GitHub 사용자명에 역할을 정해 두면, 처음 로그인할 때 승인 대기 없이
-          바로 그 역할로 쓸 수 있습니다.
+        <p>
+          아직 로그인하지 않은 사람의 역할을 정해 두면, 처음 로그인할 때 승인 없이 바로 쓸 수
+          있습니다.
         </p>
         {error && (
           <Flash variant="danger">
@@ -64,10 +61,11 @@ export function RoleAssignments() {
           </Flash>
         )}
         <form onSubmit={submit}>
-          <Stack direction="horizontal" gap="condensed" align="end" wrap="wrap">
+          <Stack gap="condensed">
             <FormControl>
               <FormControl.Label>GitHub 사용자명</FormControl.Label>
               <TextInput
+                block
                 monospace
                 placeholder="octocat"
                 value={login}
@@ -77,6 +75,7 @@ export function RoleAssignments() {
             <FormControl>
               <FormControl.Label>역할</FormControl.Label>
               <Select
+                block
                 value={role}
                 onChange={(event) => setRole(event.target.value as 'member' | 'admin')}
               >
@@ -84,39 +83,34 @@ export function RoleAssignments() {
                 <Select.Option value="admin">관리자</Select.Option>
               </Select>
             </FormControl>
-            <Button
-              type="submit"
-              leadingVisual={PersonAddIcon}
-              disabled={!login.trim() || assign.isPending}
-            >
+            <Button type="submit" block disabled={!login.trim() || assign.isPending}>
               지정
             </Button>
           </Stack>
         </form>
         {assignments.data && assignments.data.assignments.length > 0 && (
-          <ul className={list.box}>
+          <ul className={styles.list} aria-label="미리 지정한 사람">
             {assignments.data.assignments.map((assignment) => (
-              <li key={assignment.login} className={list.row}>
-                <code className={table.key}>{assignment.login}</code>
-                <Label variant={assignment.role === 'admin' ? 'accent' : 'default'}>
-                  {assignment.role === 'admin' ? '관리자' : '멤버'}
-                </Label>
-                <Button
+              <li key={assignment.login} className={styles.row}>
+                <span>
+                  <code className={table.key}>{assignment.login}</code>
+                  <span className={table.sub}>
+                    {assignment.role === 'admin' ? '관리자' : '멤버'}, 첫 로그인 전
+                  </span>
+                </span>
+                <IconButton
                   size="small"
                   variant="invisible"
-                  leadingVisual={XIcon}
-                  style={{ marginLeft: 'auto' }}
+                  icon={XIcon}
                   aria-label={`${assignment.login} 지정 취소`}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(assignment.login)}
-                >
-                  지정 취소
-                </Button>
+                />
               </li>
             ))}
           </ul>
         )}
       </Stack>
-    </section>
+    </SidebarSection>
   );
 }

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
+import { answerConfirm, pickFromMenu } from '../testing/row-menu';
 
 const AT = '2026-10-09T09:00:00.000Z';
 const recently = () => new Date(Date.now() - 10_000).toISOString();
@@ -51,7 +52,7 @@ const linkRow = async (path: string) =>
   (await screen.findByText(path)).closest('li') as HTMLElement;
 
 describe('내 로컬 연결', () => {
-  it('사용자 메뉴에서 들어가 내 기기(실행 중 여부)와 연결 상태를 본다', async () => {
+  it('위쪽 메뉴에서 들어가 PC마다 실행 여부와 그 PC의 연결 상태를 본다', async () => {
     const api = server(
       [device(), device({ id: 'd2', name: 'desk', lastSeenAt: '2026-01-01T00:00:00.000Z' })],
       [
@@ -67,16 +68,17 @@ describe('내 로컬 연결', () => {
     );
     const { user: actor } = renderApp('/', api);
 
-    await actor.click(await screen.findByRole('button', { name: /alice/ }));
-    await actor.click(await screen.findByRole('menuitem', { name: '내 로컬 연결' }));
+    await actor.click(await screen.findByRole('link', { name: '내 로컬 연결' }));
 
     expect(await screen.findByRole('heading', { name: '내 로컬 연결' })).toBeInTheDocument();
-    const mbp = (await screen.findByText('alice-mbp', { selector: 'span' })).closest(
-      'li',
-    ) as HTMLElement;
-    expect(within(mbp).getByText('실행 중')).toBeInTheDocument();
-    const desk = screen.getByText('desk', { selector: 'span' }).closest('li') as HTMLElement;
-    expect(within(desk).queryByText('실행 중')).not.toBeInTheDocument();
+    const mbp = within(await screen.findByRole('region', { name: 'alice-mbp' }));
+    expect(mbp.getByText('에이전트 실행 중')).toBeInTheDocument();
+    expect(mbp.getByText('/Users/alice/work/web')).toBeInTheDocument();
+    expect(mbp.getByText('/Users/alice/work/api')).toBeInTheDocument();
+    const desk = within(screen.getByRole('region', { name: 'desk' }));
+    expect(desk.queryByText('에이전트 실행 중')).not.toBeInTheDocument();
+    expect(desk.getByText(/꺼져 있음/)).toBeInTheDocument();
+    expect(desk.getByText('이 PC에는 연결이 없습니다.')).toBeInTheDocument();
 
     expect(
       within(await linkRow('/Users/alice/work/web')).getByText(/v3 반영됨/),
@@ -121,7 +123,9 @@ describe('내 로컬 연결', () => {
     });
     const { user: actor } = renderApp('/me/local', api);
 
-    expect(within(await linkRow('/p')).getByText('senv link approve l2')).toBeInTheDocument();
+    const waiting = within(await linkRow('/p'));
+    expect(waiting.getByText('senv link approve l2')).toBeInTheDocument();
+    expect(waiting.getByRole('button', { name: /복사/ })).toBeInTheDocument();
     const modified = await linkRow('/m');
     expect(within(modified).getByText(/직접 고친 것 같아/)).toBeInTheDocument();
 
@@ -163,7 +167,7 @@ describe('내 로컬 연결', () => {
     expect(await screen.findByText(/senv link approve/)).toBeInTheDocument();
   });
 
-  it('일시정지와 삭제', async () => {
+  it('일시정지는 바로 하고, 연결을 지울 때는 한 번 더 확인한다', async () => {
     const api = server([device()], [link()])
       .reply('PATCH', '/api/v1/me/local-links/l1', {
         status: 200,
@@ -171,25 +175,37 @@ describe('내 로컬 연결', () => {
       })
       .reply('DELETE', '/api/v1/me/local-links/l1', { status: 204 });
     const { user: actor } = renderApp('/me/local', api);
-    const row = await linkRow('/Users/alice/work/web');
 
-    await actor.click(within(row).getByRole('button', { name: '/Users/alice/work/web 일시정지' }));
-    await actor.click(within(row).getByRole('button', { name: '/Users/alice/work/web 삭제' }));
+    await pickFromMenu(actor, '/Users/alice/work/web', '일시정지');
+    await waitFor(() =>
+      expect(api.requests.find((r) => r.method === 'PATCH')?.body).toEqual({ paused: true }),
+    );
+    await pickFromMenu(actor, '/Users/alice/work/web', '연결 삭제');
+    expect(api.requests.some((r) => r.method === 'DELETE')).toBe(false);
+    await answerConfirm(actor, '연결 삭제');
+    await waitFor(() => expect(api.requests.some((r) => r.method === 'DELETE')).toBe(true));
+  });
 
-    await waitFor(() => {
-      expect(api.requests.find((r) => r.method === 'PATCH')?.body).toEqual({ paused: true });
-      expect(api.requests.some((r) => r.method === 'DELETE')).toBe(true);
+  it('PC를 지울 때는 폴더 연결도 끊긴다고 알리고 한 번 더 확인한다', async () => {
+    const api = server([device()], [link()]).reply('DELETE', '/api/v1/me/devices/d1', {
+      status: 204,
     });
+    const { user: actor } = renderApp('/me/local', api);
+
+    await pickFromMenu(actor, 'alice-mbp', 'PC 삭제');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('폴더 연결도 함께 끊깁니다');
+    expect(api.requests.some((r) => r.method === 'DELETE')).toBe(false);
+    await answerConfirm(actor, 'PC 삭제');
+    await waitFor(() => expect(api.requests.some((r) => r.method === 'DELETE')).toBe(true));
   });
 });
 
-describe('프로젝트 화면의 local 열', () => {
-  it('내 연결이 있으면 내 PC에 반영된 버전을 보여준다', async () => {
-    const api = server([device()], [link({ current: { version: 4, sharedVersion: 1 } })]).reply(
-      'GET',
-      '/api/v1/projects/web',
-      { status: 200, body: project('web') },
-    );
+describe('프로젝트 화면의 내 PC 상태', () => {
+  const projectWith = (overrides: Record<string, unknown>) => {
+    const api = server([device()], [link(overrides)]).reply('GET', '/api/v1/projects/web', {
+      status: 200,
+      body: project('web'),
+    });
     for (const env of ['local', 'development', 'production']) {
       api.reply('GET', `/api/v1/projects/web/envs/${env}`, {
         status: 200,
@@ -201,10 +217,23 @@ describe('프로젝트 화면의 local 열', () => {
         },
       });
     }
-    renderApp('/projects/web', api);
+    return api;
+  };
+  const current = { version: 4, sharedVersion: 1 };
 
-    expect(
-      await screen.findByRole('columnheader', { name: /local.*내 PC v3, v4 대기/ }),
-    ).toBeInTheDocument();
+  it.each([
+    ['아직 반영되지 않은 버전', { current }, '내 PC에 local v4 반영 대기'],
+    ['반영된 버전', { current, lastWritten: { ...current, at: AT } }, '내 PC에 local v4 반영됨'],
+    ['한 번도 쓰지 않음', { current, lastWritten: null }, '내 PC에 아직 쓰지 않음'],
+    ['승인 대기', { status: 'pending', approvedAt: null }, '내 PC에서 승인이 필요합니다'],
+    ['일시정지', { status: 'paused' }, '내 PC 자동 받기 일시정지'],
+    [
+      '손볼 것이 있는 연결',
+      { lastState: { state: 'modified', message: '직접 고침', at: AT } },
+      '내 PC 연결을 확인하세요',
+    ],
+  ])('%s: 표 위에서 알려주고 내 로컬 연결로 보낸다', async (_, overrides, text) => {
+    renderApp('/projects/web', projectWith(overrides));
+    expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/me/local');
   });
 });

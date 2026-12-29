@@ -1,0 +1,54 @@
+.group + .group {
+  margin-top: var(--base-size-32);
+}
+
+.groupTitle {
+  margin: 0 0 var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+/* 처리할 일이라 표에 섞지 않고 맨 위에 따로 둔다 */
+.pending {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-attention-muted);
+}
+
+.pendingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+}
+
+.pendingRow + .pendingRow {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-attention-muted);
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  font-size: var(--text-body-size-medium);
+}
+
+.role {
+  margin-left: calc(-1 * var(--base-size-8));
+}
+
+.disabled .person,
+.off {
+  color: var(--fgColor-muted);
+}
+
+.disabled img {
+  opacity: 0.5;
+}
+
+.disabled .person > span {
+  color: var(--fgColor-muted);
+}

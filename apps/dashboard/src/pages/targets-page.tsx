@@ -1,20 +1,12 @@
+import { PencilIcon, PlusIcon, TrashIcon } from '@primer/octicons-react';
 import {
-  CheckCircleIcon,
-  PencilIcon,
-  PlusIcon,
-  ServerIcon,
-  TrashIcon,
-} from '@primer/octicons-react';
-import {
+  Banner,
   Button,
   Checkbox,
   Dialog,
   Flash,
   FormControl,
-  Label,
-  PageHeader,
   Select,
-  Spinner,
   Stack,
   TextInput,
 } from '@primer/react';
@@ -31,7 +23,9 @@ import {
   useProviders,
 } from '../targets/queries';
 import table from '../ui/data-table.module.css';
-import list from '../ui/list-box.module.css';
+import { Loading, PageTitle } from '../ui/page';
+import { RowMenu } from '../ui/row-menu';
+import styles from './targets-page.module.css';
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof SenvApiError ? error.message : fallback;
@@ -69,84 +63,119 @@ export function TargetsPage() {
   const failure = test.error ?? remove.error;
 
   return (
-    <Stack gap="normal">
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title as="h2">배포 대상</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>
-          게시한 값을 반영할 인프라 연결입니다. 프로젝트의 배포 탭에서 환경과 리소스를 매핑합니다.
-        </PageHeader.Description>
-        <PageHeader.Actions>
+    <>
+      <PageTitle
+        title="배포 대상"
+        description="게시한 값을 넣을 인프라입니다. 어느 환경을 어느 앱에 넣을지는 프로젝트의 배포 탭에서 정합니다."
+        actions={
           <Button variant="primary" leadingVisual={PlusIcon} onClick={() => setDialog({})}>
             연결 추가
           </Button>
-        </PageHeader.Actions>
-      </PageHeader>
-      {notice && <Flash variant="success">{notice}</Flash>}
-      {failure && <Flash variant="danger">{errorText(failure, '처리하지 못했습니다.')}</Flash>}
-      {connections.isPending ? (
-        <Spinner />
-      ) : connections.isError ? (
-        <Flash variant="danger">
-          {errorText(connections.error, '연결 목록을 불러오지 못했습니다.')}
-        </Flash>
-      ) : (
-        <ul className={list.box}>
-          {connections.data.connections.map((connection) => (
-            <li key={connection.id} className={list.row}>
-              <ServerIcon className={list.icon} />
-              <span className={list.title}>{connection.name}</span>
-              <Label>{providerName(providers.data?.providers, connection.type)}</Label>
-              <Stack direction="horizontal" gap="condensed" style={{ marginLeft: 'auto' }}>
-                <Button
-                  size="small"
-                  leadingVisual={CheckCircleIcon}
-                  aria-label={`${connection.name} 연결 확인`}
-                  disabled={test.isPending}
-                  onClick={() => {
-                    setNotice(null);
-                    test.mutate(connection);
-                  }}
-                >
-                  연결 확인
-                </Button>
-                <Button
-                  size="small"
-                  leadingVisual={PencilIcon}
-                  aria-label={`${connection.name} 편집`}
-                  onClick={() => setDialog({ editing: connection })}
-                >
-                  편집
-                </Button>
-                <Button
-                  size="small"
-                  variant="danger"
-                  leadingVisual={TrashIcon}
-                  aria-label={`${connection.name} 삭제`}
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(connection)}
-                >
-                  삭제
-                </Button>
-              </Stack>
-              <span className={list.description}>
-                {Object.values(connection.config)
-                  .filter((value) => typeof value === 'string')
-                  .join(' · ')}
-              </span>
-              <span className={list.meta}>
-                <span className={table.muted}>매핑 {connection.mappingCount}개</span>
-              </span>
-            </li>
-          ))}
-          {connections.data.connections.length === 0 && (
-            <li className={list.empty}>
-              아직 연결이 없습니다. Coolify 같은 배포 인프라를 연결하세요.
-            </li>
-          )}
-        </ul>
-      )}
+        }
+      />
+      <Stack gap="normal">
+        {notice && <Banner variant="success" title={notice} onDismiss={() => setNotice(null)} />}
+        {failure && (
+          <Banner variant="critical" title={errorText(failure, '처리하지 못했습니다.')} />
+        )}
+        {connections.isPending ? (
+          <Loading />
+        ) : connections.isError ? (
+          <Flash variant="danger">
+            {errorText(connections.error, '연결 목록을 불러오지 못했습니다.')}
+          </Flash>
+        ) : (
+          <div className={table.container}>
+            <table className={`${table.table} ${styles.table}`}>
+              <thead>
+                <tr>
+                  <th scope="col">연결</th>
+                  <th scope="col">주소</th>
+                  <th scope="col">쓰는 곳</th>
+                  <th scope="col" className={table.actions}>
+                    관리
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {connections.data.connections.map((connection) => (
+                  <tr key={connection.id}>
+                    <th scope="row">
+                      <span className={table.name}>{connection.name}</span>
+                      <span className={table.sub}>
+                        {providerName(providers.data?.providers, connection.type)}
+                      </span>
+                    </th>
+                    <td>
+                      <span className={table.mono}>
+                        {Object.values(connection.config)
+                          .filter((value) => typeof value === 'string')
+                          .join(' · ')}
+                      </span>
+                    </td>
+                    <td>
+                      {connection.mappingCount > 0 ? (
+                        `매핑 ${connection.mappingCount}개`
+                      ) : (
+                        <span className={table.muted}>아직 없음</span>
+                      )}
+                    </td>
+                    <td className={table.actions}>
+                      <Stack direction="horizontal" gap="condensed" align="center" justify="end">
+                        <Button
+                          size="small"
+                          aria-label={`${connection.name} 연결 확인`}
+                          disabled={test.isPending}
+                          onClick={() => {
+                            setNotice(null);
+                            test.mutate(connection);
+                          }}
+                        >
+                          연결 확인
+                        </Button>
+                        <RowMenu
+                          label={connection.name}
+                          items={[
+                            {
+                              label: '편집',
+                              icon: PencilIcon,
+                              onSelect: () => setDialog({ editing: connection }),
+                            },
+                            {
+                              label: '연결 삭제',
+                              icon: TrashIcon,
+                              disabled: remove.isPending,
+                              blocked:
+                                connection.mappingCount > 0
+                                  ? `매핑 ${connection.mappingCount}개를 먼저 지우세요`
+                                  : undefined,
+                              onSelect: () => remove.mutate(connection),
+                              danger: {
+                                title: `${connection.name} 연결을 지울까요?`,
+                                body: '저장한 주소와 API 토큰을 지웁니다. 다시 쓰려면 토큰을 새로 넣어야 합니다.',
+                                confirm: '연결 삭제',
+                              },
+                            },
+                          ]}
+                        />
+                      </Stack>
+                    </td>
+                  </tr>
+                ))}
+                {connections.data.connections.length === 0 && (
+                  <tr>
+                    <td colSpan={4}>
+                      <span className={table.muted}>
+                        아직 연결이 없습니다. Coolify 같은 배포 인프라를 연결하세요.
+                      </span>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Stack>
       {dialog && providers.data && (
         <ConnectionDialog
           providers={providers.data.providers}
@@ -158,7 +187,7 @@ export function TargetsPage() {
           }}
         />
       )}
-    </Stack>
+    </>
   );
 }
 

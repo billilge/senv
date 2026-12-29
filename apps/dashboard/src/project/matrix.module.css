@@ -1,0 +1,85 @@
+/* 환경 열은 폭을 똑같이 나눠 값의 시작선이 흔들리지 않게 한다 */
+.table {
+  min-width: 860px;
+  table-layout: fixed;
+}
+
+.keyCol {
+  width: 25%;
+}
+
+.table thead th {
+  padding-block: var(--base-size-6);
+}
+
+.env {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+}
+
+/* 표가 옆으로 밀리는 좁은 화면에서도 안내는 화면 안에서 줄을 바꾼다 */
+.empty {
+  display: block;
+  max-width: calc(100vw - 66px);
+}
+
+.envName {
+  margin-right: var(--base-size-8);
+  color: var(--fgColor-default);
+  font-size: var(--text-body-size-medium);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.table tbody th,
+.table tbody td {
+  height: 56px;
+  padding-block: 9px;
+  vertical-align: top;
+}
+
+.table tbody td.missingRequired,
+.table tbody td.missingOptional {
+  padding-block: 0;
+  vertical-align: middle;
+}
+
+.keyName {
+  display: block;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  min-height: 20px;
+}
+
+.masked {
+  color: var(--fgColor-muted);
+  letter-spacing: 0.1em;
+}
+
+.reveal {
+  margin-block: -4px;
+  color: var(--fgColor-muted);
+}
+
+/* 빈 칸은 칸 전체에 옅은 바탕을 깔아 표를 훑을 때 먼저 걸리게 한다 */
+.missingRequired {
+  background-color: var(--bgColor-danger-muted);
+}
+
+.missingOptional {
+  background-color: var(--bgColor-attention-muted);
+}
+
+.missing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8);
+}

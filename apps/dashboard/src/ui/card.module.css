@@ -1,50 +1,59 @@
-/* GitHub 로그인 화면처럼 가운데의 좁은 카드 (로그인, 승인 대기, CLI 승인) */
+/* 한 가지만 정하는 화면 (승인 대기, CLI 승인). 상자 없이 글과 버튼만 가운데 단에 둔다 */
 .page {
   display: flex;
   justify-content: center;
-  padding: var(--base-size-40) var(--base-size-16);
+  padding: var(--base-size-80) 0 var(--base-size-40);
 }
 
 .card {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--base-size-16);
   width: 100%;
-  max-width: 420px;
+  max-width: 440px;
 }
 
-.logo {
-  align-self: center;
-  color: var(--fgColor-default);
+.icon {
+  color: var(--fgColor-muted);
+}
+
+.iconOk {
+  color: var(--fgColor-success);
 }
 
 .title {
   margin: 0;
-  text-align: center;
   font-size: var(--text-title-size-medium);
-  font-weight: var(--base-text-weight-normal);
-}
-
-.box {
-  display: flex;
-  flex-direction: column;
-  gap: var(--base-size-16);
-  padding: var(--base-size-16);
-  border: var(--borderWidth-thin) solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  background-color: var(--bgColor-muted);
+  font-weight: var(--base-text-weight-semibold);
+  line-height: 1.4;
 }
 
 .note {
   margin: 0;
   color: var(--fgColor-muted);
   font-size: var(--text-body-size-medium);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.note strong {
+  color: var(--fgColor-default);
+}
+
+.bigCode {
+  align-self: stretch;
+  padding: var(--base-size-24) 0;
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-inset);
+  font-family: var(--fontStack-monospace);
+  font-size: 40px;
+  letter-spacing: 0.08em;
+  line-height: 1;
   text-align: center;
 }
 
 .code input {
   font-family: var(--fontStack-monospace);
-  font-size: var(--text-title-size-small);
   letter-spacing: 0.15em;
-  text-align: center;
 }

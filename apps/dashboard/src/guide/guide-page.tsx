@@ -1,8 +1,9 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: ${shared.KEY}, ${DB_URL} 같은 참조 문법을 글자 그대로 보여준다
-import { PageHeader, Link as PrimerLink } from '@primer/react';
+import { Link as PrimerLink } from '@primer/react';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import table from '../ui/data-table.module.css';
+import { PageTitle } from '../ui/page';
 import { C, Command } from './command';
 import styles from './guide.module.css';
 
@@ -482,36 +483,94 @@ const SECTIONS: Section[] = [
   },
 ];
 
+/** 목차의 묶음. 장을 더하면 여기에도 넣는다 */
+const GROUPS: [string, string[]][] = [
+  ['시작하기', ['intro', 'install', 'login', 'init']],
+  ['값 다루기', ['use', 'edit', 'schema', 'example', 'shared']],
+  ['연결하기', ['frameworks', 'agent', 'deploy', 'claude']],
+  ['도움', ['trouble', 'rules']],
+];
+
+/** 처음 쓰는 사람이 순서대로 붙여넣을 명령: [이름, 명령, 자세한 장] */
+const START: [string, string, string][] = [
+  ['설치', 'npm i -g @billilge/senv', 'install'],
+  ['로그인', 'senv login', 'login'],
+  ['저장소에 연결', 'senv init', 'init'],
+  ['값 넣어 실행', 'senv run -- pnpm dev', 'use'],
+];
+
+/** 지금 읽고 있는 장. 화면 위쪽 1/3에 걸린 장을 목차에 표시한다 */
+function useCurrentSection() {
+  const [current, setCurrent] = useState(SECTIONS[0]?.id ?? '');
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting);
+        if (visible) setCurrent(visible.target.id);
+      },
+      { rootMargin: '0px 0px -67% 0px' },
+    );
+    for (const { id } of SECTIONS) {
+      const element = document.getElementById(id);
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return current;
+}
+
 export function GuidePage() {
+  const current = useCurrentSection();
+  const byId = new Map(SECTIONS.map((section) => [section.id, section]));
   return (
-    <>
-      <PageHeader>
-        <PageHeader.TitleArea>
-          <PageHeader.Title as="h2">senv 사용 가이드</PageHeader.Title>
-        </PageHeader.TitleArea>
-        <PageHeader.Description>
-          설치부터 값 받아 쓰기, 바꾸기, 자동 반영, 문제 해결까지
-        </PageHeader.Description>
-      </PageHeader>
-      <div className={styles.layout}>
-        <nav aria-label="목차" className={styles.toc}>
-          <ol>
-            {SECTIONS.map((section) => (
-              <li key={section.id}>
-                <a href={`#${section.id}`}>{section.title}</a>
+    <div className={styles.layout}>
+      <nav aria-label="목차" className={styles.toc}>
+        {GROUPS.map(([title, ids]) => (
+          <div key={title} className={styles.tocGroup}>
+            <h3 className={styles.tocTitle}>{title}</h3>
+            <ul>
+              {ids.map((id) => (
+                <li key={id}>
+                  <a href={`#${id}`} aria-current={current === id ? 'true' : undefined}>
+                    {byId.get(id)?.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className={styles.body}>
+        <div>
+          <PageTitle
+            title="senv 사용 가이드"
+            description={
+              <>
+                처음이라면 이 순서대로 하세요. 설치 전에{' '}
+                <a href="#install" className={styles.link}>
+                  .npmrc 설정
+                </a>
+                이 먼저 필요합니다.
+              </>
+            }
+          />
+          <ol className={styles.start} aria-label="처음 시작하는 순서">
+            {START.map(([title, command, id]) => (
+              <li key={id}>
+                <a href={`#${id}`}>{title}</a>
+                <Command label={`${title} (시작 순서)`}>{command}</Command>
               </li>
             ))}
           </ol>
-        </nav>
-        <div className={styles.body}>
-          {SECTIONS.map((section) => (
-            <section key={section.id} id={section.id} className={styles.section}>
-              <h3>{section.title}</h3>
-              {section.body}
-            </section>
-          ))}
         </div>
+        {SECTIONS.map((section) => (
+          <section key={section.id} id={section.id} className={styles.section}>
+            <h3>{section.title}</h3>
+            {section.body}
+          </section>
+        ))}
       </div>
-    </>
+    </div>
   );
 }

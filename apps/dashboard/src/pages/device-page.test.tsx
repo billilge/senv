@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
@@ -10,7 +10,10 @@ describe('CLI 로그인 승인 화면', () => {
     const api = signedIn().reply('POST', '/api/v1/auth/device/approve', { status: 204 });
     const { user: actor } = renderApp('/device?code=BCDF-GHJK', api);
 
-    expect(await screen.findByRole('textbox', { name: '코드' })).toHaveValue('BCDF-GHJK');
+    // 터미널과 견줄 코드라 크게 보여주고, 고칠 수는 없게 한다
+    expect(await screen.findByText('BCDF-GHJK')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getByText('alice')).toBeInTheDocument();
     await actor.click(screen.getByRole('button', { name: '승인' }));
 
     expect(await screen.findByText(/터미널로 돌아가/)).toBeInTheDocument();
@@ -35,7 +38,10 @@ describe('CLI 로그인 승인 화면', () => {
     const api = signedIn().reply('POST', '/api/v1/auth/device/approve', { status: 204 });
     const { user: actor } = renderApp('/device', api);
 
-    await actor.type(await screen.findByRole('textbox', { name: '코드' }), 'wxyz-bcdf');
+    await actor.type(
+      await screen.findByRole('textbox', { name: '터미널에 보이는 코드' }),
+      'wxyz-bcdf',
+    );
     await actor.click(screen.getByRole('button', { name: '승인' }));
 
     expect(await screen.findByText(/터미널로 돌아가/)).toBeInTheDocument();

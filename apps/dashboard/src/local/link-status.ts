@@ -1,4 +1,5 @@
 import { type LocalLinkState, localLinkSyncState } from '@senv/core';
+import type { StatusTone } from '../ui/status';
 import type { LocalLink } from './queries';
 
 export const STATE_LABEL: Record<LocalLinkState, string> = {
@@ -30,18 +31,20 @@ export function linkSummary(link: LocalLink): string {
   }
 }
 
-/** 프로젝트 화면 local 열에 붙이는 짧은 표시 */
-export function matrixNote(link: LocalLink): string {
-  if (link.status === 'pending') return '내 PC 승인 대기';
-  if (link.status === 'paused') return '내 PC 일시정지';
-  if (link.lastState && link.lastState.state !== 'ok') return '내 PC 확인 필요';
+/** 프로젝트 화면 요약 줄에 쓰는 내 PC 상태. 손볼 것이 있을 때만 눈에 띄게 한다 */
+export function linkStatus(link: LocalLink): { tone: StatusTone; text: string } {
+  if (link.status === 'pending') return { tone: 'attention', text: '내 PC에서 승인이 필요합니다' };
+  if (link.status === 'paused') return { tone: 'idle', text: '내 PC 자동 받기 일시정지' };
+  if (link.lastState && link.lastState.state !== 'ok') {
+    return { tone: 'attention', text: '내 PC 연결을 확인하세요' };
+  }
   const written = link.lastWritten;
   switch (localLinkSyncState(link.current, written)) {
     case 'never':
-      return '내 PC 아직 안 씀';
+      return { tone: 'waiting', text: '내 PC에 아직 쓰지 않음' };
     case 'synced':
-      return `내 PC v${written?.version}`;
+      return { tone: 'ok', text: `내 PC에 local v${written?.version} 반영됨` };
     case 'behind':
-      return `내 PC v${written?.version}, v${link.current.version} 대기`;
+      return { tone: 'waiting', text: `내 PC에 local v${link.current.version} 반영 대기` };
   }
 }

@@ -1,12 +1,13 @@
 import {
+  ArrowRightIcon,
+  DownloadIcon,
   HistoryIcon,
   PlusIcon,
-  RocketIcon,
-  SyncIcon,
+  SearchIcon,
   TrashIcon,
-  UploadIcon,
 } from '@primer/octicons-react';
 import {
+  Banner,
   Button,
   Checkbox,
   Dialog,
@@ -37,7 +38,11 @@ import {
 } from '../targets/queries';
 import table from '../ui/data-table.module.css';
 import list from '../ui/list-box.module.css';
-import { projectKey } from './queries';
+import { Loading, PageTitle } from '../ui/page';
+import { RowMenu } from '../ui/row-menu';
+import { Status } from '../ui/status';
+import styles from './project-targets.module.css';
+import { projectKey, useEnvironmentValues } from './queries';
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof SenvApiError ? error.message : fallback;
@@ -85,135 +90,146 @@ export function ProjectTargets({
   });
   const failure = drift.error ?? remove.error;
 
-  if (mappings.isPending) return <Spinner />;
+  const current = Object.fromEntries(
+    useEnvironmentValues(project, envs).map((result, index) => [envs[index], result.data?.version]),
+  );
+
+  if (mappings.isPending) return <Loading />;
   if (mappings.isError) {
     return (
       <Flash variant="danger">{errorText(mappings.error, '매핑을 불러오지 못했습니다.')}</Flash>
     );
   }
 
+  const start = (open: (mapping: TargetMapping) => void, mapping: TargetMapping) => {
+    setNotice(null);
+    open(mapping);
+  };
+
   return (
-    <Stack gap="normal">
-      {isAdmin && (
-        <Stack direction="horizontal" justify="end">
-          <Button variant="primary" leadingVisual={PlusIcon} onClick={() => setAdding(true)}>
-            매핑 추가
-          </Button>
-        </Stack>
-      )}
-      {notice && <Flash variant="success">{notice}</Flash>}
-      {failure && <Flash variant="danger">{errorText(failure, '처리하지 못했습니다.')}</Flash>}
-      <ul className={list.box}>
-        {mappings.data.mappings.map((mapping) => {
-          const run = mapping.lastRun;
-          const infra = providerName(providers.data?.providers, mapping.connection.type);
-          return (
-            <li key={mapping.id} className={list.row}>
-              <RocketIcon className={list.icon} />
-              <Label variant="accent">{mapping.env}</Label>
-              <span className={list.title}>{mapping.resourceName}</span>
-              <span className={table.muted}>
-                {mapping.connection.name} · {mapping.syncMode === 'auto' ? '게시하면 자동' : '수동'}
-              </span>
-              <Stack
-                direction="horizontal"
-                gap="condensed"
-                wrap="wrap"
-                style={{ marginLeft: 'auto' }}
-              >
-                <Button
-                  size="small"
-                  leadingVisual={SyncIcon}
-                  aria-label={`${mapping.resourceName} 지금 동기화`}
-                  onClick={() => {
-                    setNotice(null);
-                    setSyncing(mapping);
-                  }}
-                >
-                  지금 동기화
-                </Button>
-                <Button
-                  size="small"
-                  leadingVisual={HistoryIcon}
-                  aria-label={`${mapping.resourceName} 기록`}
-                  onClick={() => setOpenRuns(openRuns === mapping.id ? null : mapping.id)}
-                >
-                  기록
-                </Button>
-                <Button
-                  size="small"
-                  leadingVisual={UploadIcon}
-                  aria-label={`${mapping.resourceName} 가져오기`}
-                  onClick={() => {
-                    setNotice(null);
-                    setImporting(mapping);
-                  }}
-                >
-                  가져오기
-                </Button>
-                <Button
-                  size="small"
-                  variant="invisible"
-                  aria-label={`${mapping.resourceName} 드리프트 확인`}
-                  disabled={drift.isPending}
-                  onClick={() => drift.mutate(mapping)}
-                >
-                  드리프트 확인
-                </Button>
-                {isAdmin && (
-                  <Button
-                    size="small"
-                    variant="invisible"
-                    leadingVisual={TrashIcon}
-                    aria-label={`${mapping.resourceName} 매핑 삭제`}
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(mapping)}
-                  >
-                    삭제
-                  </Button>
-                )}
-              </Stack>
-              <span className={list.meta}>
-                {mapping.lastSync ? (
-                  <span className={table.muted}>
-                    v{mapping.lastSync.version} 반영 ·{' '}
-                    {dateFormat.format(new Date(mapping.lastSync.at))}
-                  </span>
-                ) : (
-                  <span className={table.muted}>아직 동기화하지 않았습니다</span>
-                )}
-                {run && (
-                  <Label variant={RUN_STATUS[run.status].variant}>
-                    {RUN_STATUS[run.status].text}
-                  </Label>
-                )}
-                {run?.status === 'failed' && run.error && (
-                  <span className={table.muted}>{run.error}</span>
-                )}
-              </span>
-              {mapping.driftKeys.length > 0 && (
-                <span className={list.description}>
-                  <Flash variant="warning">
-                    {infra}에서 직접 바뀐 키: {mapping.driftKeys.join(', ')}. 지금 동기화로 대시보드
-                    값으로 덮어쓰거나, 가져오기로 원격 값을 새 버전으로 게시하세요.
-                  </Flash>
-                </span>
-              )}
-              {openRuns === mapping.id && (
-                <span className={list.description}>
-                  <Runs mappingId={mapping.id} />
-                </span>
-              )}
-            </li>
-          );
-        })}
-        {mappings.data.mappings.length === 0 && (
-          <li className={list.empty}>
-            아직 매핑이 없습니다. {isAdmin ? '매핑을 추가하면' : '관리자가 매핑을 추가하면'} 게시할
-            때 배포 대상에 값이 반영됩니다.
-          </li>
+    <>
+      <PageTitle
+        title="배포"
+        description="게시한 값을 어느 앱에 넣을지 정하고, 마지막 반영 결과를 봅니다."
+        actions={
+          isAdmin && (
+            <Button variant="primary" leadingVisual={PlusIcon} onClick={() => setAdding(true)}>
+              매핑 추가
+            </Button>
+          )
+        }
+      />
+      <Stack gap="normal">
+        {notice && <Banner variant="success" title={notice} onDismiss={() => setNotice(null)} />}
+        {failure && (
+          <Banner variant="critical" title={errorText(failure, '처리하지 못했습니다.')} />
         )}
-      </ul>
+        <ul className={list.box}>
+          {mappings.data.mappings.map((mapping) => {
+            const infra = providerName(providers.data?.providers, mapping.connection.type);
+            const drifted = mapping.driftKeys.length > 0;
+            const open = openRuns === mapping.id;
+            const syncLabel = mapping.lastRun?.status === 'failed' ? '다시 시도' : '지금 동기화';
+            return (
+              <li key={mapping.id} className={styles.mapping}>
+                <div className={styles.route}>
+                  <span className={styles.from}>
+                    {mapping.env}
+                    <span className={table.muted}>
+                      {current[mapping.env] ? `v${current[mapping.env]}` : '게시 전'}
+                    </span>
+                  </span>
+                  <ArrowRightIcon className={list.icon} />
+                  <span>
+                    <span className={list.title}>{mapping.resourceName}</span>
+                    <span className={table.sub}>
+                      {mapping.connection.name},{' '}
+                      {mapping.syncMode === 'auto' ? '게시하면 자동 반영' : '직접 동기화'}
+                    </span>
+                  </span>
+                </div>
+                <div className={styles.result}>
+                  <MappingStatus mapping={mapping} />
+                </div>
+                <div className={styles.actions}>
+                  {!drifted && (
+                    <Button
+                      size="small"
+                      aria-label={`${mapping.resourceName} ${syncLabel}`}
+                      onClick={() => start(setSyncing, mapping)}
+                    >
+                      {syncLabel}
+                    </Button>
+                  )}
+                  <RowMenu
+                    label={mapping.resourceName}
+                    items={[
+                      {
+                        label: open ? '기록 닫기' : '동기화 기록',
+                        icon: HistoryIcon,
+                        onSelect: () => setOpenRuns(open ? null : mapping.id),
+                      },
+                      {
+                        label: '드리프트 확인',
+                        icon: SearchIcon,
+                        disabled: drift.isPending,
+                        onSelect: () => drift.mutate(mapping),
+                      },
+                      {
+                        label: `${infra} 값 가져오기`,
+                        icon: DownloadIcon,
+                        onSelect: () => start(setImporting, mapping),
+                      },
+                      ...(isAdmin
+                        ? [
+                            {
+                              label: '매핑 삭제',
+                              icon: TrashIcon,
+                              disabled: remove.isPending,
+                              onSelect: () => remove.mutate(mapping),
+                              danger: {
+                                title: `${mapping.resourceName} 매핑을 지울까요?`,
+                                body: `게시해도 더 이상 반영하지 않습니다. ${infra}에 이미 들어간 값은 그대로 남습니다.`,
+                                confirm: '매핑 삭제',
+                              },
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                </div>
+                {drifted && (
+                  <div className={styles.drift}>
+                    <p>
+                      {infra}에서 누군가 직접 바꿨습니다:{' '}
+                      <code className={table.key}>{mapping.driftKeys.join(', ')}</code>
+                    </p>
+                    <div className={styles.driftActions}>
+                      <Button size="small" onClick={() => start(setSyncing, mapping)}>
+                        senv 값으로 덮어쓰기
+                      </Button>
+                      <Button size="small" onClick={() => start(setImporting, mapping)}>
+                        {infra} 값 가져오기
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {open && (
+                  <div className={styles.runs}>
+                    <Runs mappingId={mapping.id} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {mappings.data.mappings.length === 0 && (
+            <li className={list.empty}>
+              아직 매핑이 없습니다. {isAdmin ? '매핑을 추가하면' : '관리자가 매핑을 추가하면'}{' '}
+              게시할 때 배포 대상에 값이 반영됩니다.
+            </li>
+          )}
+        </ul>
+      </Stack>
       {syncing && (
         <SyncDialog
           mapping={syncing}
@@ -255,7 +271,40 @@ export function ProjectTargets({
           }}
         />
       )}
-    </Stack>
+    </>
+  );
+}
+
+/** 마지막 반영이 어떻게 끝났는지 한 줄로. 실패와 드리프트만 색을 입힌다 */
+function MappingStatus({ mapping }: { mapping: TargetMapping }) {
+  const { lastSync, lastRun } = mapping;
+  const synced = lastSync && (
+    <span className={table.sub}>
+      마지막 반영 v{lastSync.version}, {dateFormat.format(new Date(lastSync.at))}
+    </span>
+  );
+  if (lastRun?.status === 'failed') {
+    return (
+      <Status tone="danger">
+        {lastRun.error ?? '반영하지 못했습니다'}
+        {synced}
+      </Status>
+    );
+  }
+  if (mapping.driftKeys.length > 0) {
+    return (
+      <Status tone="attention">
+        {`senv와 다른 키 ${mapping.driftKeys.length}개`}
+        {synced}
+      </Status>
+    );
+  }
+  if (!lastSync) return <Status tone="idle">아직 반영하지 않았습니다</Status>;
+  return (
+    <Status tone="ok">
+      v{lastSync.version} 반영됨
+      <span className={table.sub}>{dateFormat.format(new Date(lastSync.at))}</span>
+    </Status>
   );
 }
 

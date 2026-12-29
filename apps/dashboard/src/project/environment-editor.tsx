@@ -1,10 +1,10 @@
-import { PasteIcon, PlusIcon, TrashIcon, UndoIcon } from '@primer/octicons-react';
+import { PasteIcon, PlusIcon, TrashIcon } from '@primer/octicons-react';
 import {
+  Banner,
   Button,
   Checkbox,
-  CounterLabel,
-  Flash,
   FormControl,
+  IconButton,
   Label,
   Stack,
   Textarea,
@@ -19,6 +19,7 @@ import {
   hasChanges,
   isValidKeyName,
   parseDotenv,
+  validateEnvironment,
 } from '@senv/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -26,15 +27,25 @@ import { useApi } from '../api-context';
 import table from '../ui/data-table.module.css';
 import list from '../ui/list-box.module.css';
 import panel from '../ui/panel.module.css';
+import { Status } from '../ui/status';
+import { DiffList } from './diff-list';
 import styles from './environment-editor.module.css';
 import { PublishError } from './publish-error';
-import { type EnvironmentValues, environmentKey, fetchEnvironmentValues } from './queries';
+import {
+  type EnvironmentValues,
+  environmentKey,
+  fetchEnvironmentValues,
+  type KeySchema,
+} from './queries';
+import { isRequiredIn } from './required';
 
 const KEY_RULE = '키 이름은 대문자·숫자·밑줄만 쓸 수 있고 숫자로 시작할 수 없습니다';
 
 export interface EnvironmentEditorProps {
   project: string;
   values: EnvironmentValues;
+  /** 아직 값이 없는 등록 키를 표에 같이 보여준다 */
+  schema?: KeySchema[];
   onCancel: () => void;
   onPublished: (version: number) => void;
   /** 편집을 시작할 때 미리 담을 값 (환경 간 복사, 결정 47) */
@@ -45,6 +56,7 @@ export interface EnvironmentEditorProps {
 export function EnvironmentEditor({
   project,
   values,
+  schema = [],
   onCancel,
   onPublished,
   initialChanges,
@@ -62,7 +74,19 @@ export function EnvironmentEditor({
 
   const diff = diffVariables(base.variables, draft);
   const changes = createChangeSet(base.variables, draft);
-  const keys = [...new Set([...Object.keys(base.variables), ...Object.keys(draft)])].sort();
+  const schemaByKey = new Map(schema.map((entry) => [entry.key, entry]));
+  const keys = [
+    ...new Set([
+      ...Object.keys(base.variables),
+      ...Object.keys(draft),
+      ...schema.map((entry) => entry.key),
+    ]),
+  ].sort();
+  const [pasting, setPasting] = useState(values.version === 0 && !initialChanges);
+  // "넣기"를 누른 칸에서 바로 입력한다 (매트릭스에서 눌러 들어온 경우 포함)
+  const [focusKey, setFocusKey] = useState(() =>
+    Object.keys(initialChanges ?? {}).find((key) => initialChanges?.[key] === ''),
+  );
 
   const publish = useMutation({
     mutationFn: (message: string) =>
@@ -103,155 +127,187 @@ export function EnvironmentEditor({
       ),
     );
 
+  const counts = (
+    [
+      ['추가', diff.added.length],
+      ['변경', diff.changed.length],
+      ['삭제', diff.removed.length],
+    ] as const
+  ).filter(([, count]) => count > 0);
+  // 서버도 같은 규칙으로 막지만, 게시를 누르기 전에 이유를 먼저 보여준다 (PRD 7.2)
+  const missing = validateEnvironment(schema, draft, env)
+    .filter((issue) => issue.code === 'missing_required')
+    .map((issue) => issue.key);
+  const summary = counts.map(([label, count]) => `${label} ${count}`).join(', ');
+
   return (
     <Stack gap="normal">
-      <h3 className={styles.heading}>
-        {env} 편집
-        {base.version === 0 ? (
-          <Label variant="secondary">게시 전</Label>
-        ) : (
-          <CounterLabel>{`기준 v${base.version}`}</CounterLabel>
+      <div className={styles.head}>
+        <h3 className={styles.heading}>
+          {reviewing ? `${env}에 게시할 변경` : `${env} 편집`}
+          <span className={table.muted}>
+            {base.version === 0 ? '첫 게시' : `v${base.version}에서 시작`}
+          </span>
+        </h3>
+        {!reviewing && (
+          <Button
+            leadingVisual={PasteIcon}
+            aria-expanded={pasting}
+            onClick={() => setPasting(!pasting)}
+          >
+            .env 붙여넣기
+          </Button>
         )}
-      </h3>
+      </div>
       {rebasedOn !== null && (
-        <Flash>최신 값(v{rebasedOn}) 위에 내 변경을 다시 얹었습니다. 확인한 뒤 게시하세요.</Flash>
+        <Banner
+          variant="info"
+          title={`최신 값(v${rebasedOn}) 위에 내 변경을 다시 얹었습니다`}
+          description="확인한 뒤 게시하세요."
+        />
       )}
       {reviewing ? (
-        <section aria-label="게시할 변경" className={panel.panel}>
-          <Stack gap="normal">
-            <h4 className={panel.title}>게시할 변경</h4>
-            <ul className={list.box}>
-              {diff.added.map((key) => (
-                <li key={key} className={list.row}>
-                  <Label variant="success">추가</Label> <code className={table.key}>{key}</code>
-                </li>
-              ))}
-              {diff.changed.map((key) => (
-                <li key={key} className={list.row}>
-                  <Label variant="accent">변경</Label> <code className={table.key}>{key}</code>
-                </li>
-              ))}
-              {diff.removed.map((key) => (
-                <li key={key} className={list.row}>
-                  <Label variant="danger">삭제</Label> <code className={table.key}>{key}</code>
-                </li>
-              ))}
-            </ul>
-            <PublishForm
-              pending={publish.isPending}
-              error={publish.error}
-              onPublish={(message) => publish.mutate(message)}
-              onReload={reload}
-              onBack={() => setReviewing(false)}
-            />
-          </Stack>
+        <section aria-label="게시할 변경" className={styles.review}>
+          <DiffList before={base.variables} after={draft} />
+          <PublishForm
+            env={env}
+            next={base.version + 1}
+            missing={missing}
+            pending={publish.isPending}
+            error={publish.error}
+            onPublish={(message) => publish.mutate(message)}
+            onReload={reload}
+            onBack={() => setReviewing(false)}
+          />
         </section>
       ) : (
         <>
-          {keys.length === 0 ? (
-            <div className={list.box}>
-              <p className={list.empty}>
-                아직 값이 없습니다. 아래에서 키를 추가하거나 .env를 붙여넣으세요.
-              </p>
-            </div>
-          ) : (
-            <div className={table.container}>
-              <table className={table.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">키</th>
-                    <th scope="col">값</th>
-                    <th scope="col">
-                      <span className={table.muted}>변경</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {keys.map((key) =>
-                    Object.hasOwn(draft, key) ? (
-                      <tr key={key}>
-                        <th scope="row" className={table.key}>
+          {pasting && (
+            <PasteDotenv
+              current={draft}
+              onApply={(set, remove) => {
+                merge(set, remove);
+                setPasting(false);
+              }}
+            />
+          )}
+          <div className={table.container}>
+            <table className={`${table.table} ${styles.table}`}>
+              <thead>
+                <tr>
+                  <th scope="col">키</th>
+                  <th scope="col">값</th>
+                  <th scope="col" className={styles.stateCol}>
+                    변경
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {keys.map((key) => {
+                  const inDraft = Object.hasOwn(draft, key);
+                  const inBase = Object.hasOwn(base.variables, key);
+                  const entry = schemaByKey.get(key);
+                  const required = isRequiredIn(entry, env);
+                  const changed = diff.changed.includes(key);
+                  return (
+                    <tr key={key}>
+                      <th scope="row">
+                        <span
+                          className={`${table.key} ${inBase && !inDraft ? styles.removed : ''}`}
+                        >
                           {key}
-                        </th>
-                        <td className={styles.valueCell}>
+                        </span>
+                        {entry?.description && (
+                          <span className={table.sub}>{entry.description}</span>
+                        )}
+                      </th>
+                      <td className={styles.valueCell}>
+                        {inDraft ? (
                           <Textarea
                             block
-                            resize="vertical"
+                            resize="none"
                             aria-label={`${key} 값`}
-                            rows={draft[key]?.includes('\n') ? 4 : 1}
+                            autoFocus={key === focusKey}
+                            rows={Math.min(8, (draft[key] ?? '').split('\n').length)}
                             value={draft[key]}
                             onChange={(event) => setValue(key, event.target.value)}
                           />
-                        </td>
-                        <td className={table.actions}>
-                          <Stack
-                            direction="horizontal"
-                            gap="condensed"
-                            align="center"
-                            justify="end"
-                          >
-                            {!Object.hasOwn(base.variables, key) && (
-                              <Label variant="success">추가됨</Label>
-                            )}
-                            {diff.changed.includes(key) && <Label variant="accent">바뀜</Label>}
+                        ) : inBase ? (
+                          <span className={table.muted}>게시하면 지워집니다</span>
+                        ) : (
+                          <div className={styles.missing}>
+                            <Status tone={required ? 'danger' : 'attention'}>
+                              {required ? '필수 값 없음' : '값 없음'}
+                            </Status>
                             <Button
                               size="small"
+                              aria-label={`${key} 값 넣기`}
+                              onClick={() => {
+                                setValue(key, '');
+                                setFocusKey(key);
+                              }}
+                            >
+                              넣기
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div className={styles.state}>
+                          {inDraft && !inBase && <Label variant="success">추가</Label>}
+                          {changed && <Label variant="accent">변경</Label>}
+                          {inBase && !inDraft && <Label variant="danger">삭제</Label>}
+                          {inDraft ? (
+                            <IconButton
+                              size="small"
                               variant="invisible"
-                              leadingVisual={TrashIcon}
+                              icon={TrashIcon}
                               aria-label={`${key} 삭제`}
                               onClick={() => remove(key)}
-                            >
-                              삭제
-                            </Button>
-                          </Stack>
-                        </td>
-                      </tr>
-                    ) : (
-                      <tr key={key}>
-                        <th scope="row" className={`${table.key} ${styles.removed}`}>
-                          {key}
-                        </th>
-                        <td>
-                          <Label variant="danger">삭제됨</Label>
-                        </td>
-                        <td className={table.actions}>
-                          <Button
-                            size="small"
-                            variant="invisible"
-                            leadingVisual={UndoIcon}
-                            aria-label={`${key} 되살리기`}
-                            onClick={() => setValue(key, base.variables[key] ?? '')}
-                          >
-                            되살리기
-                          </Button>
-                        </td>
-                      </tr>
-                    ),
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className={styles.tools}>
-            <AddKey existing={draft} onAdd={setValue} />
-            <PasteDotenv current={draft} onApply={merge} />
+                            />
+                          ) : (
+                            inBase && (
+                              <Button
+                                size="small"
+                                variant="invisible"
+                                aria-label={`${key} 되살리기`}
+                                onClick={() => setValue(key, base.variables[key] ?? '')}
+                              >
+                                되살리기
+                              </Button>
+                            )
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                <AddKey existing={draft} onAdd={setValue} />
+              </tbody>
+            </table>
           </div>
-          <Stack direction="horizontal" gap="condensed">
-            <Button
-              variant="primary"
-              disabled={!hasChanges(diff)}
-              onClick={() => setReviewing(true)}
-            >
-              변경 확인
-            </Button>
-            <Button onClick={onCancel}>취소</Button>
-          </Stack>
+          <div className={styles.bar}>
+            <span className={hasChanges(diff) ? undefined : table.muted}>
+              {hasChanges(diff) ? summary : '아직 바꾼 것이 없습니다'}
+            </span>
+            <div className={styles.barActions}>
+              <Button onClick={onCancel}>취소</Button>
+              <Button
+                variant="primary"
+                disabled={!hasChanges(diff)}
+                onClick={() => setReviewing(true)}
+              >
+                변경 확인
+              </Button>
+            </div>
+          </div>
         </>
       )}
     </Stack>
   );
 }
 
+/** 표의 마지막 줄. 키와 값을 적고 추가하면 위의 표로 올라간다 */
 function AddKey({
   existing,
   onAdd,
@@ -272,43 +328,41 @@ function AddKey({
   };
 
   return (
-    <section className={panel.panel} aria-labelledby="add-key-title">
-      <h4 id="add-key-title" className={panel.title}>
-        키 추가
-      </h4>
-      <Stack gap="condensed">
-        <FormControl>
-          <FormControl.Label>새 키</FormControl.Label>
-          <TextInput
-            block
-            monospace
-            placeholder="API_URL"
-            value={key}
-            onChange={(event) => {
-              setKey(event.target.value);
-              setError(null);
-            }}
-          />
-          {error && <FormControl.Validation variant="error">{error}</FormControl.Validation>}
-        </FormControl>
-        <FormControl>
-          <FormControl.Label>새 값</FormControl.Label>
-          <Textarea
-            block
-            rows={1}
-            resize="vertical"
-            className={styles.mono}
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-          />
-        </FormControl>
-        <div>
-          <Button leadingVisual={PlusIcon} disabled={!key} onClick={add}>
-            추가
+    <tr className={styles.addRow}>
+      <td>
+        <TextInput
+          block
+          monospace
+          aria-label="새 키"
+          placeholder="NEW_KEY"
+          validationStatus={error ? 'error' : undefined}
+          value={key}
+          onChange={(event) => {
+            setKey(event.target.value);
+            setError(null);
+          }}
+        />
+        {error && <span className={styles.error}>{error}</span>}
+      </td>
+      <td className={styles.valueCell}>
+        <Textarea
+          block
+          rows={1}
+          resize="none"
+          aria-label="새 값"
+          placeholder="값"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </td>
+      <td>
+        <div className={styles.state}>
+          <Button size="small" leadingVisual={PlusIcon} disabled={!key} onClick={add}>
+            키 추가
           </Button>
         </div>
-      </Stack>
-    </section>
+      </td>
+    </tr>
   );
 }
 
@@ -426,12 +480,19 @@ function PasteDotenv({
 }
 
 function PublishForm({
+  env,
+  next,
+  missing,
   pending,
   error,
   onPublish,
   onReload,
   onBack,
 }: {
+  env: string;
+  next: number;
+  /** 값이 없는 필수 키. 하나라도 있으면 게시할 수 없다 */
+  missing: string[];
   pending: boolean;
   error: Error | null;
   onPublish: (message: string) => void;
@@ -441,7 +502,7 @@ function PublishForm({
   const [message, setMessage] = useState('');
 
   return (
-    <Stack gap="normal">
+    <div className={styles.publish}>
       <FormControl>
         <FormControl.Label>게시 메시지</FormControl.Label>
         <FormControl.Caption>선택 사항. 버전 기록에 남습니다</FormControl.Caption>
@@ -456,12 +517,27 @@ function PublishForm({
       {error && (
         <PublishError error={error} reload={{ label: '최신 값 불러오기', onClick: onReload }} />
       )}
-      <Stack direction="horizontal" gap="condensed">
-        <Button variant="primary" disabled={pending} onClick={() => onPublish(message.trim())}>
-          게시
-        </Button>
-        <Button onClick={onBack}>편집으로 돌아가기</Button>
-      </Stack>
-    </Stack>
+      {missing.length > 0 && (
+        <Status tone="danger">
+          필수 값이 없어 게시할 수 없습니다
+          {missing.map((key) => (
+            <code key={key} className={table.sub}>
+              {key}
+            </code>
+          ))}
+        </Status>
+      )}
+      <Button
+        block
+        variant="primary"
+        disabled={pending || missing.length > 0}
+        onClick={() => onPublish(message.trim())}
+      >
+        {`${env} v${next} 게시`}
+      </Button>
+      <Button block onClick={onBack}>
+        편집으로 돌아가기
+      </Button>
+    </div>
   );
 }

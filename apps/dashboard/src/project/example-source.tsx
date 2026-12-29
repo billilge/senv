@@ -1,10 +1,9 @@
-import { SyncIcon } from '@primer/octicons-react';
+import { LinkIcon, TrashIcon } from '@primer/octicons-react';
 import {
   Button,
   Dialog,
   Flash,
   FormControl,
-  Label,
   Link,
   Select,
   Spinner,
@@ -17,20 +16,23 @@ import { useState } from 'react';
 import { useApi } from '../api-context';
 import { useMe } from '../auth/use-me';
 import table from '../ui/data-table.module.css';
-import panel from '../ui/panel.module.css';
+import { SidebarSection } from '../ui/page';
+import { RowMenu } from '../ui/row-menu';
+import { Status } from '../ui/status';
+import styles from './example-source.module.css';
 import { type ExampleSource, exampleSourceKey, schemaKey, useExampleSource } from './queries';
 
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
 const RESULTS: Record<
   NonNullable<ExampleSource['lastResult']>,
-  { label: string; variant: 'success' | 'attention' | 'danger' }
+  { label: string; tone: 'ok' | 'attention' | 'danger' }
 > = {
-  ok: { label: '확인함', variant: 'success' },
-  not_found: { label: '파일 없음', variant: 'danger' },
-  no_access: { label: '접근 못 함', variant: 'danger' },
-  too_large: { label: '너무 큼', variant: 'attention' },
-  error: { label: '확인 실패', variant: 'danger' },
+  ok: { label: '확인함', tone: 'ok' },
+  not_found: { label: '파일 없음', tone: 'danger' },
+  no_access: { label: '접근 못 함', tone: 'danger' },
+  too_large: { label: '너무 큼', tone: 'attention' },
+  error: { label: '확인 실패', tone: 'danger' },
 };
 
 const SKIP_REASONS: Record<ExampleSource['skipped'][number]['reason'], string> = {
@@ -77,60 +79,67 @@ export function ExampleSourcePanel({ project }: { project: string }) {
   });
   const failure = check.error ?? unlink.error;
 
+  const source = status.data?.source ?? null;
+
   return (
-    <section className={panel.panel} aria-labelledby="example-source-title">
+    <SidebarSection
+      title=".env.example 연결"
+      action={
+        isAdmin &&
+        source && (
+          <RowMenu
+            label=".env.example 연결"
+            items={[
+              { label: '연결 바꾸기', icon: LinkIcon, onSelect: () => setLinking(true) },
+              {
+                label: '연결 끊기',
+                icon: TrashIcon,
+                disabled: unlink.isPending,
+                onSelect: () => unlink.mutate(),
+                danger: {
+                  title: '.env.example 연결을 끊을까요?',
+                  body: '이미 등록한 키는 남습니다. 저장소에 새 키가 들어와도 더 이상 등록하지 않습니다.',
+                  confirm: '연결 끊기',
+                },
+              },
+            ]}
+          />
+        )
+      }
+    >
       <Stack gap="condensed">
-        <h3 id="example-source-title" className={panel.title}>
-          .env.example 연결
-        </h3>
         {status.isPending ? (
           <Spinner size="small" />
         ) : status.isError ? (
           <Flash variant="danger">.env.example 연결을 불러오지 못했습니다.</Flash>
         ) : !status.data.enabled ? (
-          <p className={table.muted}>
+          <p>
             GitHub App이 설정되지 않아 쓸 수 없습니다. 서버에 GITHUB_APP_ID·GITHUB_APP_PRIVATE_KEY·
             GITHUB_APP_WEBHOOK_SECRET을 넣으면 켜집니다.
           </p>
-        ) : status.data.source === null ? (
+        ) : source === null ? (
           <>
-            <p className={table.muted}>
-              GitHub 저장소의 .env.example을 연결하면, 기본 브랜치에 새 키가 들어올 때마다 키
-              스키마에 선택 키로 등록합니다. 값은 가져오지 않습니다.
+            <p>
+              저장소의 .env.example을 연결하면 기본 브랜치에 들어온 새 키를 선택 키로 등록합니다.
+              값은 가져오지 않습니다.
             </p>
             {isAdmin && (
-              <Stack direction="horizontal">
+              <div>
                 <Button onClick={() => setLinking(true)}>저장소 연결</Button>
-              </Stack>
+              </div>
             )}
           </>
         ) : (
           <>
-            <SourceStatus source={status.data.source} />
+            <SourceStatus source={source} />
             {failure && (
               <Flash variant="danger">{errorMessage(failure, '요청을 처리하지 못했습니다.')}</Flash>
             )}
-            <Stack direction="horizontal" gap="condensed" wrap="wrap">
-              <Button
-                leadingVisual={SyncIcon}
-                disabled={check.isPending}
-                onClick={() => check.mutate()}
-              >
+            <div>
+              <Button size="small" disabled={check.isPending} onClick={() => check.mutate()}>
                 지금 확인
               </Button>
-              {isAdmin && (
-                <>
-                  <Button onClick={() => setLinking(true)}>연결 바꾸기</Button>
-                  <Button
-                    variant="danger"
-                    disabled={unlink.isPending}
-                    onClick={() => unlink.mutate()}
-                  >
-                    연결 끊기
-                  </Button>
-                </>
-              )}
-            </Stack>
+            </div>
           </>
         )}
       </Stack>
@@ -142,7 +151,7 @@ export function ExampleSourcePanel({ project }: { project: string }) {
           onClose={() => setLinking(false)}
         />
       )}
-    </section>
+    </SidebarSection>
   );
 }
 
@@ -150,26 +159,25 @@ function SourceStatus({ source }: { source: ExampleSource }) {
   const result = source.lastResult ? RESULTS[source.lastResult] : null;
   return (
     <Stack gap="condensed">
-      <Stack direction="horizontal" gap="condensed" align="center" wrap="wrap">
-        <Link href={source.fileUrl} target="_blank" rel="noreferrer">
-          {`${source.repoFullName} · ${source.path}`}
-        </Link>
-        {result && <Label variant={result.variant}>{result.label}</Label>}
-        {source.lastCheckedAt && (
-          <span className={table.muted}>
-            {`마지막 확인 ${dateFormat.format(new Date(source.lastCheckedAt))} · 예시의 키 ${source.keys.length}개`}
-          </span>
-        )}
-      </Stack>
-      {source.lastMessage && <span className={table.muted}>{source.lastMessage}</span>}
-      <KeyNames title="마지막 변경에서 등록한 키" keys={source.lastAdded} />
-      <KeyNames title="예시에서 빠진 키 (키 스키마에는 남아 있습니다)" keys={source.lastRemoved} />
+      <Link href={source.fileUrl} target="_blank" rel="noreferrer" className={styles.file}>
+        {source.repoFullName}
+        <span className={styles.path}>{source.path}</span>
+      </Link>
+      {result && (
+        <Status tone={result.tone}>
+          {result.label}
+          {source.lastCheckedAt && `, ${dateFormat.format(new Date(source.lastCheckedAt))}`}
+        </Status>
+      )}
+      {source.lastMessage && <p>{source.lastMessage}</p>}
+      <KeyNames title="마지막에 등록한 키" keys={source.lastAdded} />
+      <KeyNames title="예시에서 빠진 키 (스키마에는 남아 있습니다)" keys={source.lastRemoved} />
       {source.skipped.length > 0 && (
-        <span className={table.muted}>
+        <p>
           {`읽지 못한 줄: ${source.skipped
             .map((line) => `${line.line}번째 줄(${SKIP_REASONS[line.reason]})`)
             .join(', ')}`}
-        </span>
+        </p>
       )}
     </Stack>
   );
@@ -178,14 +186,14 @@ function SourceStatus({ source }: { source: ExampleSource }) {
 function KeyNames({ title, keys }: { title: string; keys: string[] }) {
   if (keys.length === 0) return null;
   return (
-    <Stack direction="horizontal" gap="condensed" align="center" wrap="wrap">
-      <span className={table.muted}>{title}</span>
+    <div>
+      <span className={table.sub}>{title}</span>
       {keys.map((key) => (
-        <code key={key} className={table.mono}>
+        <code key={key} className={styles.key}>
           {key}
         </code>
       ))}
-    </Stack>
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
+import { answerConfirm, pickFromMenu } from '../testing/row-menu';
 
 const coolify = {
   type: 'coolify',
@@ -47,7 +48,7 @@ describe('배포 대상 연결 (관리자)', () => {
     await actor.click(await screen.findByRole('link', { name: /^배포 대상/ }));
     await waitFor(() => expect(history.location.pathname).toBe('/admin/targets'));
 
-    const row = within((await screen.findByText('coolify-main')).closest('li') as HTMLElement);
+    const row = within((await screen.findByText('coolify-main')).closest('tr') as HTMLElement);
     expect(row.getByText('https://coolify.example')).toBeInTheDocument();
     expect(row.getByText(/매핑 2개/)).toBeInTheDocument();
   });
@@ -102,7 +103,7 @@ describe('배포 대상 연결 (관리자)', () => {
     expect(await within(dialog).findByText(/토큰을 거부했습니다/)).toBeInTheDocument();
   });
 
-  it('연결을 확인하고 지운다', async () => {
+  it('연결을 확인하고, 지울 때는 한 번 더 확인한다', async () => {
     const api = asAdmin()
       .reply(
         'GET',
@@ -116,8 +117,22 @@ describe('배포 대상 연결 (관리자)', () => {
 
     await actor.click(await screen.findByRole('button', { name: 'coolify-main 연결 확인' }));
     expect(await screen.findByText(/coolify-main: 연결됨/)).toBeInTheDocument();
-    await actor.click(screen.getByRole('button', { name: 'coolify-main 삭제' }));
+    await pickFromMenu(actor, 'coolify-main', '연결 삭제');
+    expect(api.requests.some((r) => r.method === 'DELETE')).toBe(false);
+    await answerConfirm(actor, '연결 삭제');
     await waitFor(() => expect(screen.queryByText('coolify-main')).not.toBeInTheDocument());
+  });
+
+  it('매핑이 남은 연결은 지울 수 없고, 메뉴에서 이유를 알려준다', async () => {
+    const api = asAdmin().reply('GET', '/api/v1/targets/connections', {
+      status: 200,
+      body: { connections: [connection] },
+    });
+    const { user: actor } = renderApp('/admin/targets', api);
+
+    await pickFromMenu(actor, 'coolify-main', /^연결 삭제/);
+    expect(screen.getByText('매핑 2개를 먼저 지우세요')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('멤버에게는 배포 대상 탭이 없다', async () => {

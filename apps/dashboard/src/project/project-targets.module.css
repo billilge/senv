@@ -1,0 +1,72 @@
+/* 값이 흘러가는 방향 그대로: 환경 v6 → 앱, 결과, 동작 */
+.mapping {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 120px;
+  gap: var(--base-size-12) var(--base-size-24);
+  align-items: start;
+  padding: var(--base-size-16);
+  font-size: var(--text-body-size-medium);
+}
+
+.mapping + .mapping {
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.route {
+  display: grid;
+  grid-template-columns: 132px 16px minmax(0, 1fr);
+  gap: var(--base-size-12);
+  align-items: start;
+  line-height: 20px;
+}
+
+.route > svg {
+  margin-top: 2px;
+}
+
+.from {
+  display: grid;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--base-size-4);
+}
+
+.drift {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--base-size-8) var(--base-size-16);
+  padding: var(--base-size-12) var(--base-size-16);
+  border-radius: var(--borderRadius-medium);
+  background-color: var(--bgColor-attention-muted);
+}
+
+.drift p {
+  margin: 0;
+}
+
+.driftActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base-size-8);
+}
+
+.runs {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 767px) {
+  .mapping {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .route {
+    grid-template-columns: 104px 16px minmax(0, 1fr);
+  }
+}

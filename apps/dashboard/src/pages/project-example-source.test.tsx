@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { FakeApi, user } from '../testing/fake-api';
 import { renderApp } from '../testing/render-app';
+import { answerConfirm, pickFromMenu } from '../testing/row-menu';
 
 const ENVS = ['local', 'development', 'production'] as const;
 const STATUS = '/api/v1/projects/web/example-source';
@@ -97,7 +98,9 @@ describe('키 스키마 탭의 .env.example 연결 (결정 73~76)', () => {
         path: 'apps/web/.env.example',
       }),
     );
-    expect(await (await panel()).findByText('billilge/stream-web · .env.example')).toBeVisible();
+    expect(
+      await (await panel()).findByRole('link', { name: /billilge\/stream-web/ }),
+    ).toHaveTextContent('.env.example');
   });
 
   it('저장소에 App이 설치되어 있지 않으면 설치 링크를 보여준다', async () => {
@@ -123,12 +126,14 @@ describe('키 스키마 탭의 .env.example 연결 (결정 73~76)', () => {
     const box = await panel();
 
     expect(
-      await box.findByRole('link', { name: 'billilge/stream-web · .env.example' }),
+      await box.findByRole('link', { name: /billilge\/stream-web.*\.env\.example/ }),
     ).toHaveAttribute('href', 'https://github.com/billilge/stream-web/blob/HEAD/.env.example');
     expect(box.getByText('REDIS_URL')).toBeInTheDocument();
     expect(box.getByText('OLD_FLAG')).toBeInTheDocument();
     expect(box.getByText(/7번째 줄/)).toBeInTheDocument();
-    expect(box.queryByRole('button', { name: '연결 끊기' })).toBeNull();
+    expect(box.getByText(/확인함/)).toBeInTheDocument();
+    // 연결을 바꾸거나 끊는 메뉴는 관리자에게만 있다
+    expect(box.queryByRole('button', { name: /더 보기/ })).toBeNull();
 
     await actor.click(box.getByRole('button', { name: '지금 확인' }));
     await waitFor(() =>
@@ -149,17 +154,19 @@ describe('키 스키마 탭의 .env.example 연결 (결정 73~76)', () => {
     );
     renderApp('/projects/web/schema', api);
     const box = await panel();
-    expect(await box.findByText('파일 없음')).toBeInTheDocument();
+    expect(await box.findByText(/^파일 없음/)).toBeInTheDocument();
     expect(box.getByText(/기본 브랜치에 .env.example이\(가\) 없습니다/)).toBeInTheDocument();
   });
 
-  it('관리자는 연결을 끊는다', async () => {
+  it('관리자는 한 번 더 확인하고 연결을 끊는다', async () => {
     const api = server('admin')
       .reply('GET', STATUS, status({ source: source() }), status())
       .reply('DELETE', STATUS, { status: 204 });
     const { user: actor } = renderApp('/projects/web/schema', api);
 
-    await actor.click(await (await panel()).findByRole('button', { name: '연결 끊기' }));
+    await pickFromMenu(actor, '.env.example 연결', '연결 끊기');
+    expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
+    await answerConfirm(actor, '연결 끊기');
     await waitFor(() =>
       expect(api.requests.some((request) => request.method === 'DELETE')).toBe(true),
     );
